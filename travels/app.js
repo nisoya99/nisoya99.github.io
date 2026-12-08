@@ -1,8 +1,15 @@
+
+// Travels by nisoya99 - app logic (step 1: login, visits, places, profile)
+// Parameter aus E-Mail-Links merken, bevor Supabase sie verarbeitet
+const AUTH_HASH = location.hash, AUTH_QS = location.search;
+const _hp = new URLSearchParams(AUTH_HASH.replace(/^#/, ''));
+const URL_ERROR = _hp.get('error_description') || new URLSearchParams(AUTH_QS).get('error_description') || '';
+const URL_CONFIRMED = ['signup', 'email_change', 'invite'].includes(_hp.get('type'));
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = (q) => document.querySelector(q);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 
-// ---------- Kontinente nach Ländercode ----------
+// ---------- Kontinente nach Laendercode ----------
 const CONT = {};
 const addCont = (name, codes) => codes.split(' ').forEach((c) => (CONT[c] = name));
 addCont('Europe', 'AL AD AT BY BE BA BG HR CY CZ DK EE FO FI FR DE GI GR HU IS IE IM IT XK LV LI LT LU MT MD MC ME NL MK NO PL PT RO RU SM RS SK SI ES SE CH TR UA GB VA GG JE AX SJ');
@@ -14,10 +21,12 @@ addCont('Oceania', 'AS AU CK FJ PF GU KI MH FM NR NC NZ NU NF MP PW PG PN WS SB 
 addCont('Antarctica', 'AQ');
 const ALL_CONTS = ['Europe', 'Asia', 'Africa', 'North America', 'South America', 'Oceania', 'Antarctica'];
 const VIS = { private: 'Only me', friends: 'Friends', public: 'Public' };
+// Alte deutsche Kontinentnamen aus frueheren Tests werden umgewandelt
+const LEGACY = { Europa: 'Europe', Asien: 'Asia', Afrika: 'Africa', Nordamerika: 'North America', 'Südamerika': 'South America', Ozeanien: 'Oceania', Antarktis: 'Antarctica' };
 
 // ---------- Zustand ----------
 const S = { user: null, profile: null, visits: [], screen: 'boot', tab: 'explore', mode: 'login',
-  draft: null, sugs: [], detail: null, country: null, stat: null };
+  draft: null, sugs: [], detail: null, country: null, stat: null, avatarUrl: '', loadError: '', notice: URL_ERROR };
 const newDraft = () => ({ place: null, from: '', to: '', who: 'Solo', stars: 0, tags: [], note: '', vis: 'private' });
 
 // ---------- Berechnungen aus den Besuchen ----------
@@ -45,14 +54,68 @@ function go(screen, tab) {
 
 // ---------- Daten laden ----------
 async function loadAll() {
+  const { data: { user } } = await sb.auth.getUser();
+  if (user) S.user = user;
   const [p, v] = await Promise.all([
     sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle(),
     sb.from('visits').select('*').eq('user_id', S.user.id)
       .order('visited_from', { ascending: false, nullsFirst: false })
       .order('created_at', { ascending: false }),
   ]);
-  S.profile = p.data; S.visits = v.data || [];
+  S.loadError = (p.error && p.error.message) || (v.error && v.error.message) || '';
+  S.profile = p.data;
+  if (!S.profile && !p.error) S.profile = await ensureProfile();
+  if (!S.profile && !S.loadError) S.loadError = 'Profile not found.';
+  S.visits = v.data || [];
   S.visits.forEach((x) => { x.continent = LEGACY[x.continent] || x.continent; });
+  await loadAvatar();
+}
+// Falls das Profil fehlt (z. B. Trigger nicht gelaufen), legen wir es hier an.
+async function ensureProfile() {
+  const m = S.user.user_metadata || {}, fallback = 'user_' + S.user.id.slice(0, 8);
+  for (const username of [String(m.username || fallback).toLowerCase(), fallback]) {
+    const { data, error } = await sb.from('profiles')
+      .insert({ id: S.user.id, username, display_name: m.display_name || username }).select().maybeSingle();
+    if (data) return data;
+    if (error) S.loadError = error.message;
+  }
+  return null;
+}
+async function loadAvatar() {
+  S.avatarUrl = '';
+  if (S.profile && S.profile.avatar_path) {
+    const { data } = await sb.storage.from('photos').createSignedUrl(S.profile.avatar_path, 21600);
+    S.avatarUrl = data ? data.signedUrl : '';
+  }
+}
+async function retryLoad() { await loadAll(); render(); }
+function resizeSquare(file, size) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = c.height = size;
+      const m = Math.min(img.width, img.height);
+      c.getContext('2d').drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      c.toBlob((b) => (b ? resolve(b) : reject(new Error('Image conversion failed'))), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => reject(new Error('Could not read this image'));
+    img.src = url;
+  });
+}
+async function uploadAvatar(file) {
+  if (!file) return;
+  try {
+    const blob = await resizeSquare(file, 256);
+    const path = S.user.id + '/avatar/' + Date.now() + '.jpg';
+    const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+    if (up.error) throw up.error;
+    const old = S.profile && S.profile.avatar_path;
+    const { error } = await sb.from('profiles').update({ avatar_path: path }).eq('id', S.user.id);
+    if (error) throw error;
+    if (old) sb.storage.from('photos').remove([old]);
+    S.profile.avatar_path = path; await loadAvatar(); render(); toast('Photo updated');
+  } catch (e) { toast('Error: ' + (e.message || e)); }
 }
 
 // ---------- Anmeldung ----------
@@ -87,7 +150,7 @@ async function doRegister() {
   $('#go').disabled = false;
   if (error) return setMsg(errText(error));
   if (data.session) { S.user = data.user; await loadAll(); go('main', 'explore'); }
-  else setMsg('Almost done! NSY99 sent you a confirmation email. Click the link, then log in.', true);
+  else setMsg('Almost done! We sent you a confirmation email. Click the link, then log in.', true);
 }
 async function forgot() {
   const email = $('#em').value.trim();
@@ -104,8 +167,8 @@ async function setNewPw() {
 }
 async function logout() { await sb.auth.signOut(); S.user = null; S.profile = null; S.visits = []; S.mode = 'login'; go('login'); }
 async function deleteAccount() {
-  if (!confirm('Permanently delete your account and all travels?')) return;
-  if (!confirm('This cannot be undone. Are you sure?')) return;
+  if (!confirm('Permanently delete your account and all entries?')) return;
+  if (!confirm('This cannot be undone. Really delete?')) return;
   const { error } = await sb.rpc('delete_my_account');
   if (error) return toast('Error: ' + error.message);
   await sb.auth.signOut(); S.user = null; S.visits = []; go('login'); toast('Account deleted');
@@ -114,25 +177,32 @@ async function deleteAccount() {
 // ---------- Bildschirme ----------
 function authScreen() {
   const reg = S.mode === 'register';
-  return `<main><div class="hero"><img src="assets/profilepic.png" alt="nisoya99"><h1>Travels</h1>
-    <p class="s">by nisoya99<br></p></div>
-    <div class="seg"><button class="${reg ? '' : 'on'}" onclick="S.mode='login';render()">Log in</button>
-    <button class="${reg ? 'on' : ''}" onclick="S.mode='register';render()">Sign up</button></div>
+  return `<main><div class="hero"><img src="assets/logo.png" alt="nisoya99"><h1>Travels</h1>
+    <p class="s">by nisoya99<br>Every trip becomes a stamp in your passport.</p></div>
+    <div class="seg"><button class="${reg ? '' : 'on'}" onclick="S.mode='login';S.notice='';render()">Log in</button>
+    <button class="${reg ? 'on' : ''}" onclick="S.mode='register';S.notice='';render()">Sign up</button></div>
     ${reg ? `<label>Username</label><input id="un" autocapitalize="none" autocomplete="username" placeholder="e.g. elena_wanders">
     <label>Display name</label><input id="dn" autocomplete="name" placeholder="e.g. Elena Rostova">` : ''}
     <label>Email</label><input id="em" type="email" autocomplete="email" placeholder="you@example.com">
     <label>Password</label><input id="pw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="at least 8 characters">
-    <p class="msg" id="msg"></p>
+    <p class="msg" id="msg">${esc(S.notice)}</p>
     <button class="btn" id="go" onclick="${reg ? 'doRegister()' : 'doLogin()'}">${reg ? 'Create account' : 'Log in'}</button>
     ${reg ? '<p class="s" style="margin-top:12px">Your entries are private by default.</p>'
           : '<button class="btn g" onclick="forgot()">Forgot password</button>'}</main>`;
+}
+function confirmedScreen() {
+  const n = S.profile ? (S.profile.display_name || S.profile.username) : '';
+  return `<main><div class="hero"><img src="assets/logo.png" alt="nisoya99"><h1>Email confirmed ✓</h1>
+    <p class="s">Welcome${n ? ', ' + esc(n) : ''}! Your account is ready and you are logged in.</p></div>
+    <button class="btn" onclick="go('main','explore')">Continue to Travels</button></main>`;
 }
 function recoverScreen() {
   return `<main><div class="hero"><h1>New password</h1></div><label>New password</label>
     <input id="pw" type="password" autocomplete="new-password" placeholder="at least 8 characters"><p class="msg" id="msg"></p>
     <button class="btn" onclick="setNewPw()">Save</button></main>`;
 }
-const head = () => `<header><div class="logo">Travels<small>by nisoya99</small></div><div class="av" onclick="go('main','profile')">${esc(initial())}</div></header>`;
+const avatarHTML = () => `<div class="av" onclick="go('main','profile')">${S.avatarUrl ? `<img src="${esc(S.avatarUrl)}" alt="">` : esc(initial())}</div>`;
+const head = () => `<header><div class="logo">Travels<small>by nisoya99</small></div>${avatarHTML()}</header>`;
 const navbar = () => {
   const t = (id, ic, l) => `<button class="${S.tab === id && S.screen === 'main' ? 'on' : ''}" onclick="go('main','${id}')"><i>${ic}</i>${l}</button>`;
   return `<nav>${t('explore', '◎', 'Explore')}${t('places', '▤', 'Places')}<button class="add" onclick="go('add')"><i>+</i>Add</button>${t('profile', '☺', 'Profile')}</nav>`;
@@ -143,16 +213,16 @@ const statsHTML = () => `<div class="stats">
   <div class="stat" onclick="openStat('conts')"><b>${conts().length}/7</b><span>Continents</span></div></div>`;
 const visitRow = (v) => `<div class="card" onclick="S.detail='${v.id}';go('detail')"><div class="row"><b>${esc(v.city)}</b><span class="stars">${starsTxt(v.rating)}</span></div>
   <p class="s">${esc(v.country)} · ${esc(range(v))}</p><div style="margin-top:8px">${pills(v)}</div></div>`;
-const emptyHTML = '<div class="empty">You were nowhere...<br>Tap + below and add your first travel.</div>';
+const emptyHTML = '<div class="empty">No visits yet.<br>Tap + below and add your first city.</div>';
 
 function explore() {
   return `<main><h1>Explore</h1><p class="s" style="margin-bottom:14px">Your travel summary.</p>${statsHTML()}
     <h2>Recent visits</h2>${S.visits.length ? S.visits.slice(0, 5).map(visitRow).join('') : emptyHTML}
-    <div class="card"><b>Map</b><p class="s" style="margin-top:6px">Travel on the map to explore your Frames.</p></div></main>`;
+    <div class="card"><b>Map</b><p class="s" style="margin-top:6px">The world map with zoom (numbers first, then city names) comes in the next step.</p></div></main>`;
 }
 function places() {
   const by = {}; S.visits.forEach((v) => (by[v.country_code] ??= []).push(v));
-  return `<main><h1>Places</h1><p class="s" style="margin-bottom:14px">All your Frames. Strets. Stories.</p>
+  return `<main><h1>Places</h1><p class="s" style="margin-bottom:14px">All the countries and cities you have been to.</p>
     ${Object.keys(by).length ? Object.entries(by).map(([code, vs]) => `<div class="card">
       <div class="row" style="margin-bottom:8px;font-family:var(--hd);font-stretch:125%;font-size:17px" onclick="S.country='${code}';go('country')">
         <span>${esc(vs[0].country)} <span class="s">· ${vs.length} ${vs.length > 1 ? 'visits' : 'visit'}</span></span><span>›</span></div>
@@ -176,7 +246,7 @@ function detailScreen() {
       <p class="s" style="margin-top:10px">With: ${esc(v.companions || '–')} · Visible to: ${esc(VIS[v.visibility])}</p>
       <h2 style="margin-top:14px">Reflection</h2>
       <p class="s" style="font-style:italic;font-size:15px;color:var(--tx)">${v.note ? '«' + esc(v.note) + '»' : 'No reflection.'}</p></div>
-    <button class="btn danger" onclick="delVisit('${v.id}')">Delete Travel</button></main>`;
+    <button class="btn danger" onclick="delVisit('${v.id}')">Delete visit</button></main>`;
 }
 async function delVisit(id) {
   if (!confirm('Delete this visit?')) return;
@@ -253,7 +323,7 @@ function addScreen() {
     <div style="margin:-6px 0 12px">${['Food', 'Nature', 'Architecture', 'Nightlife', 'Affordable'].map((t) => `<button class="tag" onclick="addTag('${t}')">+ ${t}</button>`).join('')}</div>
     <label>Reflection (private)</label><textarea rows="4" placeholder="What will you remember?" oninput="S.draft.note=this.value">${esc(d.note)}</textarea>
     <label>Visible to</label><div id="vis" style="margin-top:6px">${visHTML()}</div>
-    <button class="btn" id="save" onclick="saveVisit()">Save Travel</button></main>`;
+    <button class="btn" id="save" onclick="saveVisit()">Save visit</button></main>`;
 }
 async function saveVisit() {
   const d = S.draft;
@@ -262,7 +332,7 @@ async function saveVisit() {
   $('#save').disabled = true;
   const p = d.place;
   const { data, error } = await sb.from('visits').insert({
-    city: p.name, country: p.country, country_code: p.country_code, continent: CONT[p.country_code] || 'Unknown',
+    city: p.name, country: p.country, country_code: p.country_code, continent: CONT[p.country_code] || 'Unbekannt',
     lat: p.lat, lon: p.lon, visited_from: d.from || null, visited_to: d.to || d.from || null,
     rating: d.stars || null, companions: d.who, highlights: d.tags, note: d.note || null, visibility: d.vis,
   }).select().single();
@@ -274,14 +344,16 @@ async function saveVisit() {
 async function saveProfile() {
   const username = $('#pu').value.trim().toLowerCase(), display_name = $('#pn').value.trim();
   if (!/^[a-z0-9_]{3,20}$/.test(username)) return toast('Username: 3 to 20 characters, a-z, 0-9, _');
-  const { error } = await sb.from('profiles').update({ username, display_name }).eq('id', S.user.id);
+  const { data, error } = await sb.from('profiles').update({ username, display_name }).eq('id', S.user.id).select();
+  if (!error && (!data || !data.length)) return toast('Profile not found. Tap Retry.');
   if (error) return toast(/duplicate|unique/i.test(error.message) ? 'Username is taken' : 'Error: ' + error.message);
   await loadAll(); render(); toast('Profile saved');
 }
 function profile() {
   const p = S.profile || {};
-  return `<main><div style="display:flex;gap:14px;align-items:center;margin-bottom:16px"><div class="av big">${esc(initial())}</div>
-    <div><h1 style="font-size:22px;margin:0">${esc(p.display_name || p.username || '')}</h1><p class="s">@${esc(p.username || '')}</p></div></div>
+  return `<main>${S.loadError ? `<div class="card"><b>Could not load your profile</b><p class="s" style="margin:6px 0">${esc(S.loadError)}</p><button class="btn g" onclick="retryLoad()">Retry</button></div>` : ''}
+    <div style="display:flex;gap:14px;align-items:center;margin-bottom:16px"><label class="av big" style="cursor:pointer">${S.avatarUrl ? `<img src="${esc(S.avatarUrl)}" alt="">` : esc(initial())}<input type="file" accept="image/*" hidden onchange="uploadAvatar(this.files[0])"></label>
+    <div><h1 style="font-size:22px;margin:0">${esc(p.display_name || p.username || '')}</h1><p class="s">@${esc(p.username || '')}</p><p class="s">Tap the photo to change it</p></div></div>
     <h2 style="margin-top:6px">Summary</h2>${statsHTML()}
     <h2>Edit profile</h2><div class="card"><label>Display name</label><input id="pn" value="${esc(p.display_name || '')}">
     <label>Username</label><input id="pu" autocapitalize="none" value="${esc(p.username || '')}">
@@ -297,6 +369,7 @@ function render() {
   const s = S.screen; let h = '';
   if (s === 'login') h = authScreen();
   else if (s === 'recover') h = recoverScreen();
+  else if (s === 'confirmed') h = confirmedScreen();
   else if (s === 'add') h = addScreen();
   else {
     const body = s === 'detail' ? detailScreen() : s === 'country' ? countryScreen() : s === 'stat' ? statScreen()
@@ -318,9 +391,10 @@ async function boot() {
   try {
     const { data: { session } } = await sb.auth.getSession();
     if (session) { S.user = session.user; await loadAll(); }
+    if (AUTH_HASH || AUTH_QS) history.replaceState(null, '', location.pathname);
   } catch (e) { console.error(e); }
   setTimeout(() => {
-    if (S.screen === 'boot') S.screen = S.user ? 'main' : 'login';
+    if (S.screen === 'boot') S.screen = S.user ? (URL_CONFIRMED ? 'confirmed' : 'main') : 'login';
     render(); hideSplash();
   }, Math.max(0, 1700 - (Date.now() - t0)));
 }

@@ -115,5 +115,5 @@ label.ph.add { display: grid; place-items: center; font-size: 30px; color: var(-
 
 /* Sterne: gefuellt = weiss, leer = dunkelgrau */
 .stars i, .stars-lg i { font-style: normal; color: #3a3a3a; }
-.stars i.on, .stars-lg i.on { color: #fff; }
+.stars i.on, .stars-lg i.on { color: #fff; text-shadow: 2px 2px 0 var(--red); }
 .stars-lg { display: flex; flex: none; font-size: 20px; letter-spacing: 1px; }

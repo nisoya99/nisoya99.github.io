@@ -93,7 +93,7 @@ async function loadAll() {
   S.visits.forEach((x) => { x.continent = LEGACY[x.continent] || x.continent; });
   await loadAvatar();
 }
-// Falls das Profil fehlt (z. B. Trigger nicht gelaufen), legen wir es hier an.
+// Fehlendes Profil
 async function ensureProfile() {
   const m = S.user.user_metadata || {}, fallback = 'user_' + S.user.id.slice(0, 8);
   for (const username of [String(m.username || fallback).toLowerCase(), fallback]) {
@@ -179,7 +179,7 @@ async function uploadPhotos(id, files) {
     if (error) { await sb.storage.from('photos').remove([path]); throw error; }
   }
 }
-// Foto vergroessern (nur ansehen)
+// Foto ansehen
 function openPhoto(id, i) {
   const list = S.photos[id] || []; if (!list.length) return;
   let k = i;
@@ -266,11 +266,11 @@ async function deleteAccount() {
 function authScreen() {
   const reg = S.mode === 'register';
   return `<main><div class="hero"><img src="assets/logo_font_white.png" alt="nisoya99"><h1>Travels</h1>
-    <p class="s">by nisoya99<br>Wherever the soul takes you.</p></div>
+    <p class="s">Wherever the soul takes you.</p></div>
     <div class="seg"><button class="${reg ? '' : 'on'}" onclick="S.mode='login';S.notice='';render()">Log in</button>
     <button class="${reg ? 'on' : ''}" onclick="S.mode='register';S.notice='';render()">Sign up</button></div>
-    ${reg ? `<label>Username</label><input id="un" autocapitalize="none" autocomplete="username" placeholder="e.g. ayse_soy">
-    <label>Display name</label><input id="dn" autocomplete="name" placeholder="e.g. Ayse Soy">` : ''}
+    ${reg ? `<label>Username</label><input id="un" autocapitalize="none" autocomplete="username" placeholder="e.g. your_username">
+    <label>Display name</label><input id="dn" autocomplete="name" placeholder="e.g. Your Name">` : ''}
     <label>Email</label><input id="em" type="email" autocomplete="email" placeholder="you@example.com">
     <label>Password</label><input id="pw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="at least 8 characters">
     <p class="msg" id="msg">${esc(S.notice)}</p>
@@ -293,7 +293,7 @@ const avatarHTML = () => `<div class="av" onclick="go('main','profile')">${S.ava
 const head = () => `<header><div class="logo">Travels<small>by nisoya99</small></div>${avatarHTML()}</header>`;
 const navbar = () => {
   const t = (id, ic, l) => `<button class="${S.tab === id && S.screen === 'main' ? 'on' : ''}" onclick="go('main','${id}')"><i>${ic}</i>${l}</button>`;
-  return `<nav>${t('explore', '◎', 'Explore')}${t('places', '▤', 'Places')}<button class="add" onclick="go('add')"><i>+</i>Add</button>${t('profile', '☺', 'Profile')}</nav>`;
+  return `<nav>${t('explore', '◎', 'Explore')}${t('places', '▤', 'Places')}<button class="add" onclick="go('add')"><i>+</i>Add</button>${t('profile', '☻', 'Profile')}</nav>`;
 };
 const statsHTML = () => `<div class="stats">
   <div class="stat" onclick="openStat('countries')"><b>${countries().length}</b><span>Countries</span></div>
@@ -306,7 +306,7 @@ const emptyHTML = '<div class="empty">No visits yet.<br>Tap + below and add your
 function explore() {
   return `<main><h1>Explore</h1><p class="s" style="margin-bottom:14px">Your travel summary.</p>${statsHTML()}
     <h2>Recent visits</h2>${S.visits.length ? S.visits.slice(0, 5).map((v) => visitRow(v)).join('') : emptyHTML}
-    <div class="card"><b>Map</b><p class="s" style="margin-top:6px">The world map with zoom (numbers first, then city names) comes in the next step.</p></div></main>`;
+    <div class="card"><b>Map</b><p class="s" style="margin-top:6px">The world map with zoom comes in the next step.</p></div></main>`;
 }
 function places() {
   const by = {}; S.visits.forEach((v) => (by[v.country_code] ??= []).push(v));
@@ -406,7 +406,7 @@ function pickCity(i) {
   S.draft.place = { name: x.name, country: x.country || x.country_code, country_code: x.country_code, lat: x.latitude, lon: x.longitude, label: x.name + ', ' + (x.country || '') };
   $('#cq').value = S.draft.place.label; $('#sg').innerHTML = '';
 }
-const whoHTML = () => ['Solo', 'Partner', 'Friends', 'Family'].map((w) => `<button class="tag ${S.draft.who === w ? 'on' : ''}" onclick="S.draft.who='${w}';$('#who').innerHTML=whoHTML()">${w}</button>`).join('');
+const whoHTML = () => ['Solo', 'Partner', 'Friends', 'Family', 'Busines'].map((w) => `<button class="tag ${S.draft.who === w ? 'on' : ''}" onclick="S.draft.who='${w}';$('#who').innerHTML=whoHTML()">${w}</button>`).join('');
 const starsIn = () => [1, 2, 3, 4, 5].map((i) => `<span onclick="S.draft.stars=${i};$('#stars').innerHTML=starsIn()">${i <= S.draft.stars ? '★' : '☆'}</span>`).join('');
 const visHTML = () => Object.entries(VIS).map(([k, l]) => `<button class="tag ${S.draft.vis === k ? 'on' : ''}" onclick="S.draft.vis='${k}';$('#vis').innerHTML=visHTML()">${l}</button>`).join('');
 const tagsHTML = () => S.draft.tags.map((t, i) => `<button class="tag on" onclick="rmTag(${i})">${esc(t)} ✕</button>`).join('');
@@ -444,7 +444,7 @@ function addScreen() {
     <label style="margin-top:10px">How was it?</label><div class="stars-in" id="stars">${starsIn()}</div>
     <label>Highlights (up to 5)</label><div id="hp" style="margin-top:6px">${tagsHTML()}</div>
     <input maxlength="26" placeholder="Type your own highlight, then Enter" onkeydown="if(event.key==='Enter'){event.preventDefault();addTag(this.value);this.value=''}" oninput="if(this.value.endsWith(',')){addTag(this.value);this.value=''}">
-    <div style="margin:-6px 0 12px">${['Food', 'Nature', 'Architecture', 'Nightlife', 'Affordable'].map((t) => `<button class="tag" onclick="addTag('${t}')">+ ${t}</button>`).join('')}</div>
+    <div style="margin:-6px 0 12px">${['Food', 'Nature', 'Architecture', 'Nightlife', 'History'].map((t) => `<button class="tag" onclick="addTag('${t}')">+ ${t}</button>`).join('')}</div>
     <label>Reflection (private)</label><textarea rows="4" placeholder="What will you remember?" oninput="S.draft.note=this.value">${esc(d.note)}</textarea>
     <label>Photos</label>
     <div class="gallery" id="pp" style="margin:6px 0 14px">${pendingHTML()}</div>

@@ -1,6 +1,3 @@
-
-// Travels by nisoya99 - app logic (step 1: login, visits, places, profile)
-// Parameter aus E-Mail-Links merken, bevor Supabase sie verarbeitet
 const AUTH_HASH = location.hash, AUTH_QS = location.search;
 const _hp = new URLSearchParams(AUTH_HASH.replace(/^#/, ''));
 const URL_ERROR = _hp.get('error_description') || new URLSearchParams(AUTH_QS).get('error_description') || '';
@@ -21,8 +18,6 @@ addCont('Oceania', 'AS AU CK FJ PF GU KI MH FM NR NC NZ NU NF MP PW PG PN WS SB 
 addCont('Antarctica', 'AQ');
 const ALL_CONTS = ['Europe', 'Asia', 'Africa', 'North America', 'South America', 'Oceania', 'Antarctica'];
 const VIS = { private: 'Only me', friends: 'Friends', public: 'Public' };
-// Alte deutsche Kontinentnamen aus frueheren Tests werden umgewandelt
-const LEGACY = { Europa: 'Europe', Asien: 'Asia', Afrika: 'Africa', Nordamerika: 'North America', 'Südamerika': 'South America', Ozeanien: 'Oceania', Antarktis: 'Antarctica' };
 
 // ---------- Zustand ----------
 const S = { user: null, profile: null, visits: [], screen: 'boot', tab: 'explore', mode: 'login',
@@ -177,12 +172,12 @@ async function deleteAccount() {
 // ---------- Bildschirme ----------
 function authScreen() {
   const reg = S.mode === 'register';
-  return `<main><div class="hero"><img src="assets/logo.png" alt="nisoya99"><h1>Travels</h1>
-    <p class="s">by nisoya99<br>Every trip becomes a stamp in your passport.</p></div>
+  return `<main><div class="hero"><img src="assets/logo_font_white.png" alt="nisoya99"><h1>Travels</h1>
+    <p class="s">by nisoya99<br>Wherever the soul takes you.</p></div>
     <div class="seg"><button class="${reg ? '' : 'on'}" onclick="S.mode='login';S.notice='';render()">Log in</button>
     <button class="${reg ? 'on' : ''}" onclick="S.mode='register';S.notice='';render()">Sign up</button></div>
-    ${reg ? `<label>Username</label><input id="un" autocapitalize="none" autocomplete="username" placeholder="e.g. elena_wanders">
-    <label>Display name</label><input id="dn" autocomplete="name" placeholder="e.g. Elena Rostova">` : ''}
+    ${reg ? `<label>Username</label><input id="un" autocapitalize="none" autocomplete="username" placeholder="e.g. ayse_soy">
+    <label>Display name</label><input id="dn" autocomplete="name" placeholder="e.g. Ayse Soy">` : ''}
     <label>Email</label><input id="em" type="email" autocomplete="email" placeholder="you@example.com">
     <label>Password</label><input id="pw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="at least 8 characters">
     <p class="msg" id="msg">${esc(S.notice)}</p>
@@ -192,7 +187,7 @@ function authScreen() {
 }
 function confirmedScreen() {
   const n = S.profile ? (S.profile.display_name || S.profile.username) : '';
-  return `<main><div class="hero"><img src="assets/logo.png" alt="nisoya99"><h1>Email confirmed ✓</h1>
+  return `<main><div class="hero"><img src="assets/logo_font_white.png" alt="nisoya99"><h1>Email confirmed ✓</h1>
     <p class="s">Welcome${n ? ', ' + esc(n) : ''}! Your account is ready and you are logged in.</p></div>
     <button class="btn" onclick="go('main','explore')">Continue to Travels</button></main>`;
 }

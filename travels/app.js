@@ -24,8 +24,6 @@ const VIS_ICON = {
   public: svg('<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'),
   friends: svg('<circle cx="9" cy="8" r="3"/><path d="M3 19c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 13.2c.5-.2 1-.2 1.5-.2 2.2 0 4 1.8 4 4"/>'),
 };
-// Alte deutsche Kontinentnamen aus frueheren Tests werden umgewandelt
-const LEGACY = { Europa: 'Europe', Asien: 'Asia', Afrika: 'Africa', Nordamerika: 'North America', 'Südamerika': 'South America', Ozeanien: 'Oceania', Antarktis: 'Antarctica' };
 
 // ---------- Zustand ----------
 const S = { user: null, profile: null, visits: [], photos: {}, screen: 'boot', tab: 'explore', mode: 'login',

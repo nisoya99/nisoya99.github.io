@@ -20,7 +20,7 @@ const ALL_CONTS = ['Europe', 'Asia', 'Africa', 'North America', 'South America',
 const VIS = { private: 'Only me', friends: 'Friends', public: 'Public' };
 
 // ---------- Zustand ----------
-const S = { user: null, profile: null, visits: [], screen: 'boot', tab: 'explore', mode: 'login',
+const S = { user: null, profile: null, visits: [], photos: {}, screen: 'boot', tab: 'explore', mode: 'login',
   draft: null, editId: null, sugs: [], detail: null, country: null, stat: null, avatarUrl: '', loadError: '', notice: URL_ERROR };
 const newDraft = () => ({ place: null, from: '', to: '', who: 'Solo', stars: 0, tags: [], note: '', vis: 'private' });
 function editVisit(id) {
@@ -60,6 +60,7 @@ function go(screen, tab) {
   S.screen = screen; if (tab) S.tab = tab;
   if (screen === 'add' && !S.draft) S.draft = newDraft();
   render();
+  if (screen === 'detail' && S.detail) loadPhotos(S.detail);
 }
 
 // ---------- Daten laden ----------
@@ -128,6 +129,58 @@ async function uploadAvatar(file) {
   } catch (e) { toast('Error: ' + (e.message || e)); }
 }
 
+// ---------- Fotos pro Besuch ----------
+function resizeMax(file, max) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob((b) => (b ? resolve(b) : reject(new Error('Image conversion failed'))), 'image/jpeg', 0.8);
+    };
+    img.onerror = () => reject(new Error('Could not read this image'));
+    img.src = url;
+  });
+}
+async function loadPhotos(visitId) {
+  const { data, error } = await sb.from('photos').select('id,path').eq('visit_id', visitId).order('created_at');
+  if (error) return toast('Error: ' + error.message);
+  const rows = data || [];
+  let urls = [];
+  if (rows.length) {
+    const r = await sb.storage.from('photos').createSignedUrls(rows.map((x) => x.path), 21600);
+    urls = r.data || [];
+  }
+  S.photos[visitId] = rows.map((x, i) => ({ ...x, url: (urls[i] && urls[i].signedUrl) || '' }));
+  if (S.screen === 'detail' && S.detail === visitId) render();
+}
+async function addPhotos(files) {
+  const id = S.detail; if (!files.length) return;
+  toast('Uploading…');
+  try {
+    for (const f of files) {
+      const blob = await resizeMax(f, 1600);
+      const path = S.user.id + '/' + id + '/' + Date.now() + '_' + Math.random().toString(36).slice(2, 8) + '.jpg';
+      const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+      if (up.error) throw up.error;
+      const { error } = await sb.from('photos').insert({ visit_id: id, path });
+      if (error) { await sb.storage.from('photos').remove([path]); throw error; }
+    }
+    await loadPhotos(id); toast('Photos added');
+  } catch (e) { toast('Error: ' + (e.message || e)); }
+}
+async function delPhoto(visitId, photoId) {
+  if (!confirm('Delete this photo?')) return;
+  const p = (S.photos[visitId] || []).find((x) => x.id === photoId); if (!p) return;
+  const { error } = await sb.from('photos').delete().eq('id', photoId);
+  if (error) return toast('Error: ' + error.message);
+  sb.storage.from('photos').remove([p.path]);
+  await loadPhotos(visitId);
+}
+
 // ---------- Anmeldung ----------
 const errText = (e) => {
   const m = e.message || '';
@@ -175,13 +228,13 @@ async function setNewPw() {
   if (error) return setMsg(errText(error));
   toast('Password changed'); S.user = (await sb.auth.getUser()).data.user; await loadAll(); go('main', 'explore');
 }
-async function logout() { await sb.auth.signOut(); S.user = null; S.profile = null; S.visits = []; S.mode = 'login'; go('login'); }
+async function logout() { await sb.auth.signOut(); S.user = null; S.profile = null; S.visits = []; S.photos = {}; S.mode = 'login'; go('login'); }
 async function deleteAccount() {
   if (!confirm('Permanently delete your account and all entries?')) return;
   if (!confirm('This cannot be undone. Really delete?')) return;
   const { error } = await sb.rpc('delete_my_account');
   if (error) return toast('Error: ' + error.message);
-  await sb.auth.signOut(); S.user = null; S.visits = []; go('login'); toast('Account deleted');
+  await sb.auth.signOut(); S.user = null; S.visits = []; S.photos = {}; go('login'); toast('Account deleted');
 }
 
 // ---------- Bildschirme ----------
@@ -244,7 +297,7 @@ function countryScreen() {
   if (!vs.length) return `<main><button class="tag" onclick="go('main','places')">← Places</button><p class="s">No visits.</p></main>`;
   return `<main><button class="tag" onclick="go('main','places')">← Places</button><h1>${esc(vs[0].country)}</h1>
     <p class="s">${esc(vs[0].continent)} · ${vs.length} ${vs.length > 1 ? 'visits' : 'visit'}</p><h2>Cities and impressions</h2>
-    ${vs.map((v) => visitRow(v) .replace('</div></div>', `</div>${v.note ? `<p class="s" style="font-style:italic;margin-top:10px">«${esc(v.note)}»</p>` : ''}</div>`)).join('')}</main>`;
+    ${vs.map((v) => visitRow(v).replace('</div></div>', `</div>${v.note ? `<p class="s" style="font-style:italic;margin-top:10px">«${esc(v.note)}»</p>` : ''}</div>`)).join('')}</main>`;
 }
 function detailScreen() {
   const v = S.visits.find((x) => x.id === S.detail);
@@ -255,16 +308,20 @@ function detailScreen() {
       <div style="margin-top:8px">${pills(v)}</div>
       <p class="s" style="margin-top:10px">With: ${esc(v.companions || '–')} · Visible to: ${esc(VIS[v.visibility])}</p>
       <h2 style="margin-top:14px">Reflection</h2>
-      <p class="s" style="font-style:italic;font-size:15px;color:var(--tx)">${v.note ? '«' + esc(v.note) + '»' : 'No reflection.'}</p></div>
+      <p class="s" style="font-style:italic;font-size:15px;color:var(--tx)">${v.note ? '«' + esc(v.note) + '»' : 'No reflection.'}</p>
+      <div class="gallery">${(S.photos[v.id] || []).map((p) => `<div class="ph"><img src="${esc(p.url)}" alt="">
+        <button onclick="delPhoto('${v.id}','${p.id}')" aria-label="Delete photo">✕</button></div>`).join('')}
+        <label class="ph add">+<input type="file" accept="image/*" multiple hidden onchange="addPhotos([...this.files]);this.value=''"></label></div></div>
     <button class="btn" onclick="editVisit('${v.id}')">Edit visit</button>
     <button class="btn danger" onclick="delVisit('${v.id}')">Delete visit</button></main>`;
-    <button class="btn danger" onclick="delVisit('${v.id}')">Delete visit</button></main>`;
 }
-
 async function delVisit(id) {
   if (!confirm('Delete this visit?')) return;
+  const { data: rows } = await sb.from('photos').select('path').eq('visit_id', id);
   const { error } = await sb.from('visits').delete().eq('id', id);
   if (error) return toast('Error: ' + error.message);
+  if (rows && rows.length) sb.storage.from('photos').remove(rows.map((r) => r.path));
+  delete S.photos[id];
   S.visits = S.visits.filter((v) => v.id !== id); go('main', 'places'); toast('Deleted');
 }
 function openStat(k) { S.stat = k; go('stat'); }
@@ -325,7 +382,7 @@ function addTag(t) {
 function rmTag(i) { S.draft.tags.splice(i, 1); $('#hp').innerHTML = tagsHTML(); }
 function addScreen() {
   const d = S.draft;
-return `<div class="bar"><button onclick="cancelAdd()" aria-label="Close">✕</button><b>${S.editId ? 'Edit visit' : 'New visit'}</b><span></span></div><main>
+  return `<div class="bar"><button onclick="cancelAdd()" aria-label="Close">✕</button><b>${S.editId ? 'Edit visit' : 'New visit'}</b><span></span></div><main>
     <label>City</label><input id="cq" autocomplete="off" placeholder="Type a city, e.g. Lis…" value="${esc(d.place ? d.place.label : '')}" oninput="onCity(this.value)"><div id="sg"></div>
     <div class="two"><div><label>From</label><input type="date" value="${d.from}" onchange="S.draft.from=this.value"></div>
     <div><label>To</label><input type="date" value="${d.to}" onchange="S.draft.to=this.value"></div></div>

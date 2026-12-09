@@ -18,24 +18,33 @@ addCont('Oceania', 'AS AU CK FJ PF GU KI MH FM NR NC NZ NU NF MP PW PG PN WS SB 
 addCont('Antarctica', 'AQ');
 const ALL_CONTS = ['Europe', 'Asia', 'Africa', 'North America', 'South America', 'Oceania', 'Antarctica'];
 const VIS = { private: 'Only me', friends: 'Friends', public: 'Public' };
+const svg = (p) => `<svg class="vis-ic" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+const VIS_ICON = {
+  private: svg('<path d="M3 3l18 18"/><path d="M10.6 6.1A10.9 10.9 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.2 3.9"/><path d="M6.4 7.6C3.9 9.3 2.5 12 2.5 12S6 18 12 18c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
+  public: svg('<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'),
+  friends: svg('<circle cx="9" cy="8" r="3"/><path d="M3 19c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 13.2c.5-.2 1-.2 1.5-.2 2.2 0 4 1.8 4 4"/>'),
+};
+// Alte deutsche Kontinentnamen aus frueheren Tests werden umgewandelt
+const LEGACY = { Europa: 'Europe', Asien: 'Asia', Afrika: 'Africa', Nordamerika: 'North America', 'Südamerika': 'South America', Ozeanien: 'Oceania', Antarktis: 'Antarctica' };
 
 // ---------- Zustand ----------
 const S = { user: null, profile: null, visits: [], photos: {}, screen: 'boot', tab: 'explore', mode: 'login',
   draft: null, editId: null, sugs: [], detail: null, country: null, stat: null, avatarUrl: '', loadError: '', notice: URL_ERROR };
-const newDraft = () => ({ place: null, from: '', to: '', who: 'Solo', stars: 0, tags: [], note: '', vis: 'private' });
+const newDraft = () => ({ place: null, from: '', to: '', who: 'Solo', stars: 0, tags: [], note: '', vis: 'private', files: [] });
 function editVisit(id) {
   const v = S.visits.find((x) => x.id === id); if (!v) return;
   S.editId = id;
   S.draft = {
     place: { name: v.city, country: v.country, country_code: v.country_code, lat: v.lat, lon: v.lon, label: v.city + ', ' + v.country },
     from: v.visited_from || '', to: v.visited_to || '', who: v.companions || 'Solo',
-    stars: v.rating || 0, tags: [...(v.highlights || [])], note: v.note || '', vis: v.visibility,
+    stars: v.rating || 0, tags: [...(v.highlights || [])], note: v.note || '', vis: v.visibility, files: [],
   };
   go('add');
 }
+function clearFiles(d) { (d && d.files || []).forEach((x) => URL.revokeObjectURL(x.url)); }
 function cancelAdd() {
   const wasEdit = S.editId;
-  S.draft = null; S.editId = null;
+  clearFiles(S.draft); S.draft = null; S.editId = null;
   wasEdit ? go('detail') : go('main', 'explore');
 }
 
@@ -45,7 +54,10 @@ const cityKeys = () => [...new Set(S.visits.map((v) => v.city + '|' + v.country_
 const conts = () => [...new Set(S.visits.map((v) => v.continent).filter((c) => ALL_CONTS.includes(c)))];
 const countryName = (code) => (S.visits.find((v) => v.country_code === code) || {}).country || code;
 const fd = (d) => (d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-const range = (v) => v.visited_from ? fd(v.visited_from) + (v.visited_to && v.visited_to !== v.visited_from ? ' – ' + fd(v.visited_to) : '') : 'No date';
+const range = (v) => {
+  const a = v.visited_from || v.visited_to, b = v.visited_to || v.visited_from;
+  return a ? fd(a) + (b && b !== a ? ' – ' + fd(b) : '') : 'No date';
+};
 const starsTxt = (n) => '★'.repeat(n || 0) + '☆'.repeat(5 - (n || 0));
 const initial = () => ((S.profile && (S.profile.display_name || S.profile.username)) || '?')[0].toUpperCase();
 const pills = (v) => (v.highlights || []).map((t) => `<span class="tag on" style="cursor:default">${esc(t)}</span>`).join('');
@@ -157,20 +169,21 @@ async function loadPhotos(visitId) {
   S.photos[visitId] = rows.map((x, i) => ({ ...x, url: (urls[i] && urls[i].signedUrl) || '' }));
   if (S.screen === 'detail' && S.detail === visitId) render();
 }
+async function uploadPhotos(id, files) {
+  for (const f of files) {
+    const blob = await resizeMax(f, 1600);
+    const path = S.user.id + '/' + id + '/' + Date.now() + '_' + Math.random().toString(36).slice(2, 8) + '.jpg';
+    const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+    if (up.error) throw up.error;
+    const { error } = await sb.from('photos').insert({ visit_id: id, path });
+    if (error) { await sb.storage.from('photos').remove([path]); throw error; }
+  }
+}
 async function addPhotos(files) {
   const id = S.detail; if (!files.length) return;
   toast('Uploading…');
-  try {
-    for (const f of files) {
-      const blob = await resizeMax(f, 1600);
-      const path = S.user.id + '/' + id + '/' + Date.now() + '_' + Math.random().toString(36).slice(2, 8) + '.jpg';
-      const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
-      if (up.error) throw up.error;
-      const { error } = await sb.from('photos').insert({ visit_id: id, path });
-      if (error) { await sb.storage.from('photos').remove([path]); throw error; }
-    }
-    await loadPhotos(id); toast('Photos added');
-  } catch (e) { toast('Error: ' + (e.message || e)); }
+  try { await uploadPhotos(id, files); await loadPhotos(id); toast('Photos added'); }
+  catch (e) { toast('Error: ' + (e.message || e)); }
 }
 async function delPhoto(visitId, photoId) {
   if (!confirm('Delete this photo?')) return;
@@ -302,11 +315,13 @@ function countryScreen() {
 function detailScreen() {
   const v = S.visits.find((x) => x.id === S.detail);
   if (!v) return `<main><button class="tag" onclick="go('main','places')">← Back</button></main>`;
-  return `<main><button class="tag" onclick="go('main','places')">← Back</button><h1>${esc(v.city)}</h1>
-    <p class="s">${esc(v.country)} · ${esc(range(v))}</p>
+  return `<main><button class="tag" onclick="go('main','places')">← Back</button>
+    <div class="row" style="cursor:default"><h1>${esc(v.city)}</h1>
+      <span class="vis" role="img" aria-label="Visible to: ${esc(VIS[v.visibility])}" onclick="toast('Visible to: ${esc(VIS[v.visibility])}')">${VIS_ICON[v.visibility] || ''}</span></div>
+    <div class="row" style="cursor:default"><p class="s">${esc(v.country)} · ${esc(range(v))}</p>
+      ${v.companions ? `<span class="tag" style="margin:0;cursor:default">${esc(v.companions)}</span>` : ''}</div>
     <div class="card" style="margin-top:14px"><div class="stars">${starsTxt(v.rating)}</div>
       <div style="margin-top:8px">${pills(v)}</div>
-      <p class="s" style="margin-top:10px">With: ${esc(v.companions || '–')} · Visible to: ${esc(VIS[v.visibility])}</p>
       <h2 style="margin-top:14px">Reflection</h2>
       <p class="s" style="font-style:italic;font-size:15px;color:var(--tx)">${v.note ? '«' + esc(v.note) + '»' : 'No reflection.'}</p>
       <div class="gallery">${(S.photos[v.id] || []).map((p) => `<div class="ph"><img src="${esc(p.url)}" alt="">
@@ -380,6 +395,19 @@ function addTag(t) {
   a.push(t.slice(0, 25)); $('#hp').innerHTML = tagsHTML();
 }
 function rmTag(i) { S.draft.tags.splice(i, 1); $('#hp').innerHTML = tagsHTML(); }
+const pendingHTML = () => S.draft.files.map((f, i) => `<div class="ph"><img src="${f.url}" alt="">
+  <button onclick="rmPending(${i})" aria-label="Remove photo">✕</button></div>`).join('')
+  + `<label class="ph add">+<input type="file" accept="image/*" multiple hidden onchange="pickPhotos([...this.files]);this.value=''"></label>`;
+function pickPhotos(files) {
+  const a = S.draft.files;
+  files.filter((f) => f.type.startsWith('image/')).slice(0, Math.max(0, 12 - a.length))
+    .forEach((f) => a.push({ file: f, url: URL.createObjectURL(f) }));
+  $('#pp').innerHTML = pendingHTML();
+}
+function rmPending(i) {
+  URL.revokeObjectURL(S.draft.files[i].url); S.draft.files.splice(i, 1);
+  $('#pp').innerHTML = pendingHTML();
+}
 function addScreen() {
   const d = S.draft;
   return `<div class="bar"><button onclick="cancelAdd()" aria-label="Close">✕</button><b>${S.editId ? 'Edit visit' : 'New visit'}</b><span></span></div><main>
@@ -392,6 +420,8 @@ function addScreen() {
     <input maxlength="26" placeholder="Type your own highlight, then Enter" onkeydown="if(event.key==='Enter'){event.preventDefault();addTag(this.value);this.value=''}" oninput="if(this.value.endsWith(',')){addTag(this.value);this.value=''}">
     <div style="margin:-6px 0 12px">${['Food', 'Nature', 'Architecture', 'Nightlife', 'Affordable'].map((t) => `<button class="tag" onclick="addTag('${t}')">+ ${t}</button>`).join('')}</div>
     <label>Reflection (private)</label><textarea rows="4" placeholder="What will you remember?" oninput="S.draft.note=this.value">${esc(d.note)}</textarea>
+    <label>Photos${S.editId ? ' (new ones are added to the existing photos)' : ''}</label>
+    <div class="gallery" id="pp" style="margin:6px 0 14px">${pendingHTML()}</div>
     <label>Visible to</label><div id="vis" style="margin-top:6px">${visHTML()}</div>
     <button class="btn" id="save" onclick="saveVisit()">${S.editId ? 'Save changes' : 'Save visit'}</button></main>`;
 }
@@ -399,26 +429,35 @@ async function saveVisit() {
   const d = S.draft;
   if (!d.place) return toast('Please pick a city from the list');
   if (d.from && d.to && d.to < d.from) return toast('The end date is before the start date');
-  $('#save').disabled = true;
-  const p = d.place;
+  const btn = $('#save'); btn.disabled = true;
+  const p = d.place, from = d.from || d.to || null, to = d.to || d.from || null;
   const row = {
     city: p.name, country: p.country, country_code: p.country_code, continent: CONT[p.country_code] || 'Unknown',
-    lat: p.lat, lon: p.lon, visited_from: d.from || null, visited_to: d.to || d.from || null,
+    lat: p.lat, lon: p.lon, visited_from: from, visited_to: to,
     rating: d.stars || null, companions: d.who, highlights: d.tags, note: d.note || null, visibility: d.vis,
   };
   const q = S.editId
     ? sb.from('visits').update(row).eq('id', S.editId)
     : sb.from('visits').insert(row);
   const { data, error } = await q.select().single();
-  if (error) { $('#save').disabled = false; return toast('Error: ' + error.message); }
+  if (error) { btn.disabled = false; return toast('Error: ' + error.message); }
+  let photoError = '';
+  if (d.files.length) {
+    btn.textContent = 'Uploading photos…';
+    try { await uploadPhotos(data.id, d.files.map((x) => x.file)); }
+    catch (e) { photoError = e.message || String(e); }
+  }
+  clearFiles(d);
+  const msg = photoError ? 'Saved, but photos failed: ' + photoError : (S.editId ? 'Changes saved' : 'Saved');
   if (S.editId) {
     const i = S.visits.findIndex((x) => x.id === S.editId);
     if (i > -1) S.visits[i] = data;
     S.detail = S.editId; S.editId = null; S.draft = null;
-    go('detail'); toast('Changes saved');
+    go('detail');
   } else {
-    S.visits.unshift(data); S.draft = null; go('main', 'explore'); toast('Saved');
+    S.visits.unshift(data); S.draft = null; go('main', 'explore');
   }
+  toast(msg);
 }
 
 // ---------- Profil ----------

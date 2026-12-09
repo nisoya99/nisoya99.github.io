@@ -1,8 +1,5 @@
-
-// Service Worker: macht die App installierbar und laedt die Oberflaeche schnell.
-// Bei Aenderungen an den Dateien die Versionsnummer erhoehen (v1 -> v2).
-const CACHE = 'travels-v3';
-const SHELL = ['./', './index.html', './style.css', './app.js', './config.js', './manifest.json', './assets/logo.png'];
+const CACHE = 'travels-v1';
+const SHELL = ['./', './index.html', './style.css', './app.js', './config.js', './manifest.json', './assets/logo_font_white.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
@@ -16,7 +13,6 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
-// Nur eigene Dateien cachen. Supabase und Geocoding gehen immer direkt ins Netz.
 self.addEventListener('fetch', (e) => {
   const r = e.request;
   if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;

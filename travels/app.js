@@ -27,7 +27,7 @@ const VIS_ICON = {
 
 // ---------- Zustand ----------
 const S = { user: null, profile: null, visits: [], photos: {}, screen: 'boot', tab: 'explore', mode: 'login',
-  draft: null, editId: null, sugs: [], detail: null, country: null, stat: null, avatarUrl: '', loadError: '', notice: URL_ERROR };
+  draft: null, editId: null, sugs: [], detail: null, country: null, stat: null, cont: null, cfrom: 'places', avatarUrl: '', loadError: '', notice: URL_ERROR };
 const newDraft = () => ({ place: null, from: '', to: '', who: 'Solo', stars: 0, tags: [], note: '', vis: 'private', files: [], existing: [], removed: [] });
 async function editVisit(id) {
   const v = S.visits.find((x) => x.id === id); if (!v) return;
@@ -299,44 +299,55 @@ const statsHTML = () => `<div class="stats">
   <div class="stat" onclick="openStat('countries')"><b>${countries().length}</b><span>Countries</span></div>
   <div class="stat" onclick="openStat('cities')"><b>${cityKeys().length}</b><span>Cities</span></div>
   <div class="stat" onclick="openStat('conts')"><b>${conts().length}/7</b><span>Continents</span></div></div>`;
-const visitRow = (v) => `<div class="card" onclick="S.detail='${v.id}';go('detail')"><div class="row"><b>${esc(v.city)}</b><span class="stars">${starsTxt(v.rating)}</span></div>
-  <p class="s">${esc(v.country)} · ${esc(range(v))}</p><div style="margin-top:8px">${pills(v)}</div></div>`;
+const visitRow = (v, withNote) => `<div class="card" onclick="S.detail='${v.id}';go('detail')"><div class="row"><b>${esc(v.city)}</b><span class="stars">${starsTxt(v.rating)}</span></div>
+  <p class="s">${esc(v.country)} · ${esc(range(v))}${v.companions ? ' · ' + esc(v.companions) : ''}</p>${withNote && v.note ? `<p class="s" style="font-style:italic;margin-top:8px">«${esc(v.note)}»</p>` : ''}</div>`;
 const emptyHTML = '<div class="empty">No visits yet.<br>Tap + below and add your first city.</div>';
 
 function explore() {
   return `<main><h1>Explore</h1><p class="s" style="margin-bottom:14px">Your travel summary.</p>${statsHTML()}
-    <h2>Recent visits</h2>${S.visits.length ? S.visits.slice(0, 5).map(visitRow).join('') : emptyHTML}
+    <h2>Recent visits</h2>${S.visits.length ? S.visits.slice(0, 5).map((v) => visitRow(v)).join('') : emptyHTML}
     <div class="card"><b>Map</b><p class="s" style="margin-top:6px">The world map with zoom (numbers first, then city names) comes in the next step.</p></div></main>`;
 }
 function places() {
   const by = {}; S.visits.forEach((v) => (by[v.country_code] ??= []).push(v));
   return `<main><h1>Places</h1><p class="s" style="margin-bottom:14px">All the countries and cities you have been to.</p>
     ${Object.keys(by).length ? Object.entries(by).map(([code, vs]) => `<div class="card">
-      <div class="row" style="margin-bottom:8px;font-family:var(--hd);font-stretch:125%;font-size:17px" onclick="S.country='${code}';go('country')">
+      <div class="row" style="margin-bottom:8px;font-family:var(--hd);font-stretch:125%;font-size:17px" onclick="S.country='${code}';S.cfrom='places';go('country')">
         <span>${esc(vs[0].country)} <span class="s">· ${vs.length} ${vs.length > 1 ? 'visits' : 'visit'}</span></span><span>›</span></div>
       ${vs.map((v) => `<div class="row" style="padding:8px 0;border-top:1px solid var(--line)" onclick="S.detail='${v.id}';go('detail')">
         <span>${esc(v.city)}</span><span class="s">${esc(range(v))}</span></div>`).join('')}</div>`).join('') : emptyHTML}</main>`;
 }
+function backFromCountry() {
+  if (S.cfrom === 'continent') go('cont'); else if (S.cfrom === 'stat') go('stat'); else go('main', 'places');
+}
 function countryScreen() {
   const vs = S.visits.filter((v) => v.country_code === S.country);
-  if (!vs.length) return `<main><button class="tag" onclick="go('main','places')">← Places</button><p class="s">No visits.</p></main>`;
-  return `<main><button class="tag" onclick="go('main','places')">← Places</button><h1>${esc(vs[0].country)}</h1>
-    <p class="s">${esc(vs[0].continent)} · ${vs.length} ${vs.length > 1 ? 'visits' : 'visit'}</p><h2>Cities and impressions</h2>
-    ${vs.map((v) => visitRow(v).replace('</div></div>', `</div>${v.note ? `<p class="s" style="font-style:italic;margin-top:10px">«${esc(v.note)}»</p>` : ''}</div>`)).join('')}</main>`;
+  if (!vs.length) return `<main><button class="tag" onclick="backFromCountry()">← Back</button><p class="s">No visits.</p></main>`;
+  return `<main><button class="tag" onclick="backFromCountry()">← Back</button><h1>${esc(vs[0].country)}</h1>
+    <p class="s" style="margin-bottom:14px">${esc(vs[0].continent)} · ${vs.length} ${vs.length > 1 ? 'visits' : 'visit'}</p>
+    ${vs.map((v) => visitRow(v, true)).join('')}</main>`;
+}
+function contScreen() {
+  const c = S.cont, vs = S.visits.filter((v) => v.continent === c);
+  const cs = [...new Map(vs.map((v) => [v.country_code, v.country])).entries()];
+  return `<main><button class="tag" onclick="go('stat')">← Continents</button><h1>${esc(c)}</h1>
+    <p class="s" style="margin-bottom:14px">${cs.length} ${cs.length > 1 ? 'countries' : 'country'} · ${vs.length} ${vs.length > 1 ? 'visits' : 'visit'}</p>
+    ${cs.map(([code, name]) => { const n = vs.filter((v) => v.country_code === code).length;
+      return `<div class="card row" onclick="S.country='${code}';S.cfrom='continent';go('country')"><span>${esc(name)}</span><span class="s">${n} ${n > 1 ? 'visits' : 'visit'} ›</span></div>`; }).join('') || emptyHTML}</main>`;
 }
 function detailScreen() {
   const v = S.visits.find((x) => x.id === S.detail);
   if (!v) return `<main><button class="tag" onclick="go('main','places')">← Back</button></main>`;
-  const ph = S.photos[v.id] || [];
+  const ph = S.photos[v.id] || [], hl = (v.highlights || []).length;
   return `<main><button class="tag" onclick="go('main','places')">← Back</button>
     <div class="row" style="cursor:default;margin-bottom:6px"><h1 style="flex:1;min-width:0;margin:0;overflow-wrap:anywhere">${esc(v.city)}</h1>
       ${v.rating ? `<span class="stars-lg" role="img" aria-label="${v.rating} of 5 stars">${starsTxt(v.rating)}</span>` : ''}
       <span class="vis" role="img" aria-label="Visible to: ${esc(VIS[v.visibility])}" onclick="toast('Visible to: ${esc(VIS[v.visibility])}')">${VIS_ICON[v.visibility] || ''}</span></div>
     <p class="s">${esc(v.country)} · ${esc(range(v))}${v.companions ? ' · ' + esc(v.companions) : ''}</p>
-    <div class="card" style="margin-top:14px">
-      <div class="row" style="cursor:default;align-items:flex-start"><h2 style="margin:0">Reflection</h2><div class="tags-r">${pills(v)}</div></div>
-      <p class="s" style="font-style:italic;font-size:15px;color:var(--tx);margin-top:8px">${v.note ? '«' + esc(v.note) + '»' : 'No reflection.'}</p>
-      ${ph.length ? `<div class="gallery">${ph.map((p, i) => `<div class="ph" style="cursor:zoom-in" onclick="openPhoto('${v.id}',${i})"><img src="${esc(p.url)}" alt=""></div>`).join('')}</div>` : ''}</div>
+    ${hl ? `<div style="margin-top:10px">${pills(v)}</div>` : ''}
+    ${v.note || ph.length ? `<div class="card" style="margin-top:14px">
+      ${v.note ? `<p class="s" style="font-style:italic;font-size:15px;color:var(--tx)">«${esc(v.note)}»</p>` : ''}
+      ${ph.length ? `<div class="gallery" style="margin-top:${v.note ? '14px' : '0'}">${ph.map((p, i) => `<div class="ph" style="cursor:zoom-in" onclick="openPhoto('${v.id}',${i})"><img src="${esc(p.url)}" alt=""></div>`).join('')}</div>` : ''}</div>` : ''}
     <button class="btn" onclick="editVisit('${v.id}')">Edit visit</button>
     <button class="btn danger" onclick="delVisit('${v.id}')">Delete visit</button></main>`;
 }
@@ -355,7 +366,7 @@ function statScreen() {
   if (k === 'countries') {
     t = 'Countries'; sub = countries().length + ' visited';
     list = countries().map((c) => { const n = S.visits.filter((v) => v.country_code === c).length;
-      return `<div class="card row" onclick="S.country='${c}';go('country')"><span>${esc(countryName(c))}</span><span class="s">${n} ${n > 1 ? 'visits' : 'visit'} ›</span></div>`; }).join('');
+      return `<div class="card row" onclick="S.country='${c}';S.cfrom='stat';go('country')"><span>${esc(countryName(c))}</span><span class="s">${n} ${n > 1 ? 'visits' : 'visit'} ›</span></div>`; }).join('');
   } else if (k === 'cities') {
     t = 'Cities'; sub = cityKeys().length + ' visited';
     list = [...new Map(S.visits.map((v) => [v.city + v.country_code, v])).values()].map((v) =>
@@ -363,8 +374,8 @@ function statScreen() {
   } else {
     t = 'Continents'; sub = conts().length + ' of 7 visited';
     list = ALL_CONTS.map((c) => { const cs = [...new Set(S.visits.filter((v) => v.continent === c).map((v) => v.country))];
-      return `<div class="card" style="${cs.length ? '' : 'opacity:.45'}"><div class="row" style="cursor:default"><b>${c}</b>
-        <span class="s">${cs.length ? cs.length + (cs.length > 1 ? ' countries' : ' country') : 'not yet'}</span></div>
+      return `<div class="card" style="${cs.length ? '' : 'opacity:.45'}" ${cs.length ? `onclick="S.cont='${c}';go('cont')"` : ''}><div class="row" style="${cs.length ? '' : 'cursor:default'}"><b>${c}</b>
+        <span class="s">${cs.length ? cs.length + (cs.length > 1 ? ' countries' : ' country') + ' ›' : 'not yet'}</span></div>
         ${cs.length ? `<p class="s" style="margin-top:6px">${cs.map(esc).join(' · ')}</p>` : ''}</div>`; }).join('');
   }
   return `<main><button class="tag" onclick="go('main',S.tab)">← Back</button><h1>${t}</h1><p class="s" style="margin-bottom:14px">${sub}</p>${list || emptyHTML}</main>`;
@@ -428,7 +439,8 @@ function addScreen() {
     <label>City</label><input id="cq" autocomplete="off" placeholder="Type a city, e.g. Lis…" value="${esc(d.place ? d.place.label : '')}" oninput="onCity(this.value)"><div id="sg"></div>
     <div class="two"><div><label>From</label><input type="date" value="${d.from}" onchange="S.draft.from=this.value"></div>
     <div><label>To</label><input type="date" value="${d.to}" onchange="S.draft.to=this.value"></div></div>
-    <label>With whom?</label><div id="who" style="margin-top:6px">${whoHTML()}</div>
+    <label>Visible to</label><div id="vis" style="margin-top:6px">${visHTML()}</div>
+    <label style="margin-top:8px">With whom?</label><div id="who" style="margin-top:6px">${whoHTML()}</div>
     <label style="margin-top:10px">How was it?</label><div class="stars-in" id="stars">${starsIn()}</div>
     <label>Highlights (up to 5)</label><div id="hp" style="margin-top:6px">${tagsHTML()}</div>
     <input maxlength="26" placeholder="Type your own highlight, then Enter" onkeydown="if(event.key==='Enter'){event.preventDefault();addTag(this.value);this.value=''}" oninput="if(this.value.endsWith(',')){addTag(this.value);this.value=''}">
@@ -436,7 +448,6 @@ function addScreen() {
     <label>Reflection (private)</label><textarea rows="4" placeholder="What will you remember?" oninput="S.draft.note=this.value">${esc(d.note)}</textarea>
     <label>Photos</label>
     <div class="gallery" id="pp" style="margin:6px 0 14px">${pendingHTML()}</div>
-    <label>Visible to</label><div id="vis" style="margin-top:6px">${visHTML()}</div>
     <button class="btn" id="save" onclick="saveVisit()">${S.editId ? 'Save changes' : 'Save visit'}</button></main>`;
 }
 async function saveVisit() {
@@ -514,7 +525,7 @@ function render() {
   else if (s === 'confirmed') h = confirmedScreen();
   else if (s === 'add') h = addScreen();
   else {
-    const body = s === 'detail' ? detailScreen() : s === 'country' ? countryScreen() : s === 'stat' ? statScreen()
+    const body = s === 'detail' ? detailScreen() : s === 'country' ? countryScreen() : s === 'stat' ? statScreen() : s === 'cont' ? contScreen()
       : S.tab === 'explore' ? explore() : S.tab === 'places' ? places() : profile();
     h = head() + body + navbar();
   }

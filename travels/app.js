@@ -28,14 +28,16 @@ const VIS_ICON = {
 // ---------- Zustand ----------
 const S = { user: null, profile: null, visits: [], photos: {}, screen: 'boot', tab: 'explore', mode: 'login',
   draft: null, editId: null, sugs: [], detail: null, country: null, stat: null, avatarUrl: '', loadError: '', notice: URL_ERROR };
-const newDraft = () => ({ place: null, from: '', to: '', who: 'Solo', stars: 0, tags: [], note: '', vis: 'private', files: [] });
-function editVisit(id) {
+const newDraft = () => ({ place: null, from: '', to: '', who: 'Solo', stars: 0, tags: [], note: '', vis: 'private', files: [], existing: [], removed: [] });
+async function editVisit(id) {
   const v = S.visits.find((x) => x.id === id); if (!v) return;
+  if (!S.photos[id]) await loadPhotos(id);
   S.editId = id;
   S.draft = {
     place: { name: v.city, country: v.country, country_code: v.country_code, lat: v.lat, lon: v.lon, label: v.city + ', ' + v.country },
     from: v.visited_from || '', to: v.visited_to || '', who: v.companions || 'Solo',
-    stars: v.rating || 0, tags: [...(v.highlights || [])], note: v.note || '', vis: v.visibility, files: [],
+    stars: v.rating || 0, tags: [...(v.highlights || [])], note: v.note || '', vis: v.visibility,
+    files: [], existing: [...(S.photos[id] || [])], removed: [],
   };
   go('add');
 }
@@ -56,7 +58,7 @@ const range = (v) => {
   const a = v.visited_from || v.visited_to, b = v.visited_to || v.visited_from;
   return a ? fd(a) + (b && b !== a ? ' – ' + fd(b) : '') : 'No date';
 };
-const starsTxt = (n) => '★'.repeat(n || 0) + '☆'.repeat(5 - (n || 0));
+const starsTxt = (n) => [1, 2, 3, 4, 5].map((i) => `<i${i <= (n || 0) ? ' class="on"' : ''}>★</i>`).join('');
 const initial = () => ((S.profile && (S.profile.display_name || S.profile.username)) || '?')[0].toUpperCase();
 const pills = (v) => (v.highlights || []).map((t) => `<span class="tag on" style="cursor:default">${esc(t)}</span>`).join('');
 
@@ -177,19 +179,31 @@ async function uploadPhotos(id, files) {
     if (error) { await sb.storage.from('photos').remove([path]); throw error; }
   }
 }
-async function addPhotos(files) {
-  const id = S.detail; if (!files.length) return;
-  toast('Uploading…');
-  try { await uploadPhotos(id, files); await loadPhotos(id); toast('Photos added'); }
-  catch (e) { toast('Error: ' + (e.message || e)); }
-}
-async function delPhoto(visitId, photoId) {
-  if (!confirm('Delete this photo?')) return;
-  const p = (S.photos[visitId] || []).find((x) => x.id === photoId); if (!p) return;
-  const { error } = await sb.from('photos').delete().eq('id', photoId);
-  if (error) return toast('Error: ' + error.message);
-  sb.storage.from('photos').remove([p.path]);
-  await loadPhotos(visitId);
+// Foto vergroessern (nur ansehen)
+function openPhoto(id, i) {
+  const list = S.photos[id] || []; if (!list.length) return;
+  let k = i;
+  const el = document.createElement('div'); el.className = 'lb';
+  const draw = () => {
+    el.innerHTML = `<img src="${esc(list[k].url)}" alt=""><button class="x" aria-label="Close">✕</button>`
+      + (list.length > 1 ? '<button class="pv" aria-label="Previous">‹</button><button class="nx" aria-label="Next">›</button>' : '');
+  };
+  const step = (d) => { k = (k + d + list.length) % list.length; draw(); };
+  const close = () => { el.remove(); document.removeEventListener('keydown', key); };
+  const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft' && list.length > 1) step(-1); else if (e.key === 'ArrowRight' && list.length > 1) step(1); };
+  el.onclick = (e) => {
+    const c = e.target.className;
+    if (c === 'pv') step(-1); else if (c === 'nx') step(1); else if (e.target === el || c === 'x') close();
+  };
+  let x0 = null;
+  el.ontouchstart = (e) => { x0 = e.touches[0].clientX; };
+  el.ontouchend = (e) => {
+    if (x0 === null || list.length < 2) return;
+    const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 60) step(dx < 0 ? 1 : -1);
+  };
+  document.addEventListener('keydown', key);
+  draw(); document.body.appendChild(el);
 }
 
 // ---------- Anmeldung ----------
@@ -313,18 +327,16 @@ function countryScreen() {
 function detailScreen() {
   const v = S.visits.find((x) => x.id === S.detail);
   if (!v) return `<main><button class="tag" onclick="go('main','places')">← Back</button></main>`;
+  const ph = S.photos[v.id] || [];
   return `<main><button class="tag" onclick="go('main','places')">← Back</button>
-    <div class="row" style="cursor:default"><h1>${esc(v.city)}</h1>
+    <div class="row" style="cursor:default;margin-bottom:6px"><h1 style="flex:1;min-width:0;margin:0;overflow-wrap:anywhere">${esc(v.city)}</h1>
+      ${v.rating ? `<span class="stars-lg" role="img" aria-label="${v.rating} of 5 stars">${starsTxt(v.rating)}</span>` : ''}
       <span class="vis" role="img" aria-label="Visible to: ${esc(VIS[v.visibility])}" onclick="toast('Visible to: ${esc(VIS[v.visibility])}')">${VIS_ICON[v.visibility] || ''}</span></div>
-    <div class="row" style="cursor:default"><p class="s">${esc(v.country)} · ${esc(range(v))}</p>
-      ${v.companions ? `<span class="tag" style="margin:0;cursor:default">${esc(v.companions)}</span>` : ''}</div>
-    <div class="card" style="margin-top:14px"><div class="stars">${starsTxt(v.rating)}</div>
-      <div style="margin-top:8px">${pills(v)}</div>
-      <h2 style="margin-top:14px">Reflection</h2>
-      <p class="s" style="font-style:italic;font-size:15px;color:var(--tx)">${v.note ? '«' + esc(v.note) + '»' : 'No reflection.'}</p>
-      <div class="gallery">${(S.photos[v.id] || []).map((p) => `<div class="ph"><img src="${esc(p.url)}" alt="">
-        <button onclick="delPhoto('${v.id}','${p.id}')" aria-label="Delete photo">✕</button></div>`).join('')}
-        <label class="ph add">+<input type="file" accept="image/*" multiple hidden onchange="addPhotos([...this.files]);this.value=''"></label></div></div>
+    <p class="s">${esc(v.country)} · ${esc(range(v))}${v.companions ? ' · ' + esc(v.companions) : ''}</p>
+    <div class="card" style="margin-top:14px">
+      <div class="row" style="cursor:default;align-items:flex-start"><h2 style="margin:0">Reflection</h2><div class="tags-r">${pills(v)}</div></div>
+      <p class="s" style="font-style:italic;font-size:15px;color:var(--tx);margin-top:8px">${v.note ? '«' + esc(v.note) + '»' : 'No reflection.'}</p>
+      ${ph.length ? `<div class="gallery">${ph.map((p, i) => `<div class="ph" style="cursor:zoom-in" onclick="openPhoto('${v.id}',${i})"><img src="${esc(p.url)}" alt=""></div>`).join('')}</div>` : ''}</div>
     <button class="btn" onclick="editVisit('${v.id}')">Edit visit</button>
     <button class="btn danger" onclick="delVisit('${v.id}')">Delete visit</button></main>`;
 }
@@ -393,12 +405,15 @@ function addTag(t) {
   a.push(t.slice(0, 25)); $('#hp').innerHTML = tagsHTML();
 }
 function rmTag(i) { S.draft.tags.splice(i, 1); $('#hp').innerHTML = tagsHTML(); }
-const pendingHTML = () => S.draft.files.map((f, i) => `<div class="ph"><img src="${f.url}" alt="">
+const keptPhotos = () => S.draft.existing.filter((p) => !S.draft.removed.includes(p.id));
+const pendingHTML = () => keptPhotos().map((p) => `<div class="ph"><img src="${esc(p.url)}" alt="">
+  <button onclick="rmExisting('${p.id}')" aria-label="Remove photo">✕</button></div>`).join('')
+  + S.draft.files.map((f, i) => `<div class="ph"><img src="${f.url}" alt="">
   <button onclick="rmPending(${i})" aria-label="Remove photo">✕</button></div>`).join('')
   + `<label class="ph add">+<input type="file" accept="image/*" multiple hidden onchange="pickPhotos([...this.files]);this.value=''"></label>`;
 function pickPhotos(files) {
   const a = S.draft.files;
-  files.filter((f) => f.type.startsWith('image/')).slice(0, Math.max(0, 12 - a.length))
+  files.filter((f) => f.type.startsWith('image/')).slice(0, Math.max(0, 12 - a.length - keptPhotos().length))
     .forEach((f) => a.push({ file: f, url: URL.createObjectURL(f) }));
   $('#pp').innerHTML = pendingHTML();
 }
@@ -406,6 +421,7 @@ function rmPending(i) {
   URL.revokeObjectURL(S.draft.files[i].url); S.draft.files.splice(i, 1);
   $('#pp').innerHTML = pendingHTML();
 }
+function rmExisting(id) { S.draft.removed.push(id); $('#pp').innerHTML = pendingHTML(); }
 function addScreen() {
   const d = S.draft;
   return `<div class="bar"><button onclick="cancelAdd()" aria-label="Close">✕</button><b>${S.editId ? 'Edit visit' : 'New visit'}</b><span></span></div><main>
@@ -418,7 +434,7 @@ function addScreen() {
     <input maxlength="26" placeholder="Type your own highlight, then Enter" onkeydown="if(event.key==='Enter'){event.preventDefault();addTag(this.value);this.value=''}" oninput="if(this.value.endsWith(',')){addTag(this.value);this.value=''}">
     <div style="margin:-6px 0 12px">${['Food', 'Nature', 'Architecture', 'Nightlife', 'Affordable'].map((t) => `<button class="tag" onclick="addTag('${t}')">+ ${t}</button>`).join('')}</div>
     <label>Reflection (private)</label><textarea rows="4" placeholder="What will you remember?" oninput="S.draft.note=this.value">${esc(d.note)}</textarea>
-    <label>Photos${S.editId ? ' (new ones are added to the existing photos)' : ''}</label>
+    <label>Photos</label>
     <div class="gallery" id="pp" style="margin:6px 0 14px">${pendingHTML()}</div>
     <label>Visible to</label><div id="vis" style="margin-top:6px">${visHTML()}</div>
     <button class="btn" id="save" onclick="saveVisit()">${S.editId ? 'Save changes' : 'Save visit'}</button></main>`;
@@ -440,12 +456,20 @@ async function saveVisit() {
   const { data, error } = await q.select().single();
   if (error) { btn.disabled = false; return toast('Error: ' + error.message); }
   let photoError = '';
-  if (d.files.length) {
-    btn.textContent = 'Uploading photos…';
-    try { await uploadPhotos(data.id, d.files.map((x) => x.file)); }
-    catch (e) { photoError = e.message || String(e); }
-  }
+  try {
+    if (d.removed.length) {
+      const gone = d.existing.filter((x) => d.removed.includes(x.id));
+      const r = await sb.from('photos').delete().in('id', d.removed);
+      if (r.error) throw r.error;
+      sb.storage.from('photos').remove(gone.map((x) => x.path));
+    }
+    if (d.files.length) {
+      btn.textContent = 'Uploading photos…';
+      await uploadPhotos(data.id, d.files.map((x) => x.file));
+    }
+  } catch (e) { photoError = e.message || String(e); }
   clearFiles(d);
+  delete S.photos[data.id];
   const msg = photoError ? 'Saved, but photos failed: ' + photoError : (S.editId ? 'Changes saved' : 'Saved');
   if (S.editId) {
     const i = S.visits.findIndex((x) => x.id === S.editId);

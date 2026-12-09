@@ -1,9 +1,10 @@
-const CACHE = 'travels-v4';
+const CACHE = 'travels-v5';
 const SHELL = ['./', './index.html', './style.css', './app.js', './config.js', './manifest.json',
   './assets/logo_font_white.png', './assets/profilepic.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
+  e.waitUntil(caches.open(CACHE).then((c) =>
+    Promise.all(SHELL.map((u) => c.add(u).catch(() => {})))));
   self.skipWaiting();
 });
 

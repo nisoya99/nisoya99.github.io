@@ -21,8 +21,23 @@ const VIS = { private: 'Only me', friends: 'Friends', public: 'Public' };
 
 // ---------- Zustand ----------
 const S = { user: null, profile: null, visits: [], screen: 'boot', tab: 'explore', mode: 'login',
-  draft: null, sugs: [], detail: null, country: null, stat: null, avatarUrl: '', loadError: '', notice: URL_ERROR };
+  draft: null, editId: null, sugs: [], detail: null, country: null, stat: null, avatarUrl: '', loadError: '', notice: URL_ERROR };
 const newDraft = () => ({ place: null, from: '', to: '', who: 'Solo', stars: 0, tags: [], note: '', vis: 'private' });
+function editVisit(id) {
+  const v = S.visits.find((x) => x.id === id); if (!v) return;
+  S.editId = id;
+  S.draft = {
+    place: { name: v.city, country: v.country, country_code: v.country_code, lat: v.lat, lon: v.lon, label: v.city + ', ' + v.country },
+    from: v.visited_from || '', to: v.visited_to || '', who: v.companions || 'Solo',
+    stars: v.rating || 0, tags: [...(v.highlights || [])], note: v.note || '', vis: v.visibility,
+  };
+  go('add');
+}
+function cancelAdd() {
+  const wasEdit = S.editId;
+  S.draft = null; S.editId = null;
+  wasEdit ? go('detail') : go('main', 'explore');
+}
 
 // ---------- Berechnungen aus den Besuchen ----------
 const countries = () => [...new Set(S.visits.map((v) => v.country_code))];
@@ -241,8 +256,11 @@ function detailScreen() {
       <p class="s" style="margin-top:10px">With: ${esc(v.companions || '–')} · Visible to: ${esc(VIS[v.visibility])}</p>
       <h2 style="margin-top:14px">Reflection</h2>
       <p class="s" style="font-style:italic;font-size:15px;color:var(--tx)">${v.note ? '«' + esc(v.note) + '»' : 'No reflection.'}</p></div>
+    <button class="btn" onclick="editVisit('${v.id}')">Edit visit</button>
+    <button class="btn danger" onclick="delVisit('${v.id}')">Delete visit</button></main>`;
     <button class="btn danger" onclick="delVisit('${v.id}')">Delete visit</button></main>`;
 }
+
 async function delVisit(id) {
   if (!confirm('Delete this visit?')) return;
   const { error } = await sb.from('visits').delete().eq('id', id);
@@ -307,7 +325,7 @@ function addTag(t) {
 function rmTag(i) { S.draft.tags.splice(i, 1); $('#hp').innerHTML = tagsHTML(); }
 function addScreen() {
   const d = S.draft;
-  return `<div class="bar"><button onclick="S.draft=null;go('main','explore')" aria-label="Close">✕</button><b>New visit</b><span></span></div><main>
+return `<div class="bar"><button onclick="cancelAdd()" aria-label="Close">✕</button><b>${S.editId ? 'Edit visit' : 'New visit'}</b><span></span></div><main>
     <label>City</label><input id="cq" autocomplete="off" placeholder="Type a city, e.g. Lis…" value="${esc(d.place ? d.place.label : '')}" oninput="onCity(this.value)"><div id="sg"></div>
     <div class="two"><div><label>From</label><input type="date" value="${d.from}" onchange="S.draft.from=this.value"></div>
     <div><label>To</label><input type="date" value="${d.to}" onchange="S.draft.to=this.value"></div></div>
@@ -318,7 +336,7 @@ function addScreen() {
     <div style="margin:-6px 0 12px">${['Food', 'Nature', 'Architecture', 'Nightlife', 'Affordable'].map((t) => `<button class="tag" onclick="addTag('${t}')">+ ${t}</button>`).join('')}</div>
     <label>Reflection (private)</label><textarea rows="4" placeholder="What will you remember?" oninput="S.draft.note=this.value">${esc(d.note)}</textarea>
     <label>Visible to</label><div id="vis" style="margin-top:6px">${visHTML()}</div>
-    <button class="btn" id="save" onclick="saveVisit()">Save visit</button></main>`;
+    <button class="btn" id="save" onclick="saveVisit()">${S.editId ? 'Save changes' : 'Save visit'}</button></main>`;
 }
 async function saveVisit() {
   const d = S.draft;
@@ -326,13 +344,24 @@ async function saveVisit() {
   if (d.from && d.to && d.to < d.from) return toast('The end date is before the start date');
   $('#save').disabled = true;
   const p = d.place;
-  const { data, error } = await sb.from('visits').insert({
-    city: p.name, country: p.country, country_code: p.country_code, continent: CONT[p.country_code] || 'Unbekannt',
+  const row = {
+    city: p.name, country: p.country, country_code: p.country_code, continent: CONT[p.country_code] || 'Unknown',
     lat: p.lat, lon: p.lon, visited_from: d.from || null, visited_to: d.to || d.from || null,
     rating: d.stars || null, companions: d.who, highlights: d.tags, note: d.note || null, visibility: d.vis,
-  }).select().single();
+  };
+  const q = S.editId
+    ? sb.from('visits').update(row).eq('id', S.editId)
+    : sb.from('visits').insert(row);
+  const { data, error } = await q.select().single();
   if (error) { $('#save').disabled = false; return toast('Error: ' + error.message); }
-  S.visits.unshift(data); S.draft = null; go('main', 'explore'); toast('Saved');
+  if (S.editId) {
+    const i = S.visits.findIndex((x) => x.id === S.editId);
+    if (i > -1) S.visits[i] = data;
+    S.detail = S.editId; S.editId = null; S.draft = null;
+    go('detail'); toast('Changes saved');
+  } else {
+    S.visits.unshift(data); S.draft = null; go('main', 'explore'); toast('Saved');
+  }
 }
 
 // ---------- Profil ----------

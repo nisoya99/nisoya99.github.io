@@ -521,7 +521,7 @@ function profile() {
 }
 
 // ---------- Weltkarte (Punkte, Zahlen, Zoom) ----------
-const MW = 360, MH = 144;          // Welt in Grad: x = Laenge + 180, y = 84 - Breite
+const MW = 360, MH = 144, MINW = 0.4;   // MINW: staerkster Zoom (Grad Breite)          // Welt in Grad: x = Laenge + 180, y = 84 - Breite
 const MAP = { el: null, cv: null, ctx: null, mkEl: null, W: 1, H: 1, dpr: 1, v: null, grid: null, cities: [], cl: [], cw: 0, raf: 0, anim: 0, ptrs: new Map(), moved: false, sx: 0, sy: 0 };
 function landGrid() {
   if (MAP.grid) return MAP.grid;
@@ -535,7 +535,7 @@ function mapSize() {
   MAP.cv.width = Math.round(MAP.W * MAP.dpr); MAP.cv.height = Math.round(MAP.H * MAP.dpr);
 }
 function clampView(v) {
-  v.w = Math.min(MW, Math.max(5, v.w));
+  v.w = Math.min(MW, Math.max(MINW, v.w));
   const h = v.w * MAP.H / MAP.W;
   v.x = Math.max(0, Math.min(MW - v.w, v.x)); v.y = Math.max(0, Math.min(MH - h, v.y));
 }
@@ -550,7 +550,7 @@ function mapCities() {
 }
 // Nahe Staedte werden zu einer Zahl zusammengefasst (Anzahl verschiedener Staedte)
 function mapCluster() {
-  const v = MAP.v, k = MAP.W / v.w, thr = 34, cs = [];
+  const v = MAP.v, k = MAP.W / v.w, thr = v.w < 12 ? 20 : 34, cs = [];
   MAP.cities.forEach((c) => {
     const x = c.X * k, y = c.Y * k;
     let t = cs.find((q) => Math.hypot(q.x / q.m.length - x, q.y / q.m.length - y) < thr);
@@ -575,6 +575,16 @@ function mapDots() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   let st = 1; while (st * 0.5 * k < 4.6 && st < 16) st *= 2;      // Zellen pro Punkt
   const sp = st * 0.5 * k, r = Math.max(1, Math.min(2.6, sp * 0.3));
+  if (sp >= 7) {   // staerker als das Datenraster: Punkte im festen Pixelabstand abtasten
+    const dd = 7 / k;
+    ctx.fillStyle = '#4a4a4a'; ctx.beginPath();
+    for (let y = Math.floor(v.y / dd) * dd; y < v.y + H / k; y += dd) for (let x = Math.floor(v.x / dd) * dd; x < v.x + v.w; x += dd) {
+      const cx = Math.floor(x * 2), cy = Math.floor(y * 2);
+      if (cx < 0 || cy < 0 || cx >= LAND.w || cy >= LAND.h || !g[cy * LAND.w + cx]) continue;
+      const px = (x - v.x) * k, py = (y - v.y) * k; ctx.moveTo(px + 2, py); ctx.arc(px, py, 2, 0, 6.2832);
+    }
+    ctx.fill(); return;
+  }
   const c0 = Math.max(0, Math.floor(v.x * 2 / st)), c1 = Math.min(Math.ceil(LAND.w / st) - 1, Math.floor((v.x + v.w) * 2 / st));
   const r0 = Math.max(0, Math.floor(v.y * 2 / st)), r1 = Math.min(Math.ceil(LAND.h / st) - 1, Math.floor((v.y + H / k) * 2 / st));
   ctx.fillStyle = '#4a4a4a'; ctx.beginPath();
@@ -596,7 +606,7 @@ function mapDraw(force) {
 const mapQueue = () => { if (!MAP.raf) MAP.raf = requestAnimationFrame(() => { MAP.raf = 0; mapDraw(); }); };
 function mapZoomAt(f, px, py) {
   const v = MAP.v, k = MAP.W / v.w, ux = v.x + px / k, uy = v.y + py / k;
-  const nw = Math.min(MW, Math.max(5, v.w * f)), nk = MAP.W / nw;
+  const nw = Math.min(MW, Math.max(MINW, v.w * f)), nk = MAP.W / nw;
   v.w = nw; v.x = ux - px / nk; v.y = uy - py / nk;
 }
 function mapAnim(to) {
@@ -609,14 +619,29 @@ function mapAnim(to) {
   })(t0);
 }
 function mapZoom(f) {
-  const v = MAP.v, hh = MAP.H / MAP.W, nw = Math.min(MW, Math.max(5, v.w * f));
+  const v = MAP.v, hh = MAP.H / MAP.W, nw = Math.min(MW, Math.max(MINW, v.w * f));
   mapAnim({ x: v.x + v.w / 2 - nw / 2, y: v.y + v.w * hh / 2 - nw * hh / 2, w: nw });
 }
+// Zoomt so weit hinein, dass sich die Staedte des Kreises trennen
 function mapFocus(c) {
-  const xs = c.m.map((q) => q.X), ys = c.m.map((q) => q.Y);
-  const span = Math.max(Math.max(...xs) - Math.min(...xs), (Math.max(...ys) - Math.min(...ys)) * 2.5);
-  const nw = Math.max(5, Math.min(MAP.v.w * 0.5, Math.max(span * 2.2, MAP.v.w / 5)));
+  const v = MAP.v;
+  let dmin = Infinity;
+  for (let a = 0; a < c.m.length; a++) for (let b = a + 1; b < c.m.length; b++)
+    dmin = Math.min(dmin, Math.hypot(c.m[a].X - c.m[b].X, c.m[a].Y - c.m[b].Y));
+  if (dmin < 0.02 || v.w <= MINW * 1.5) return mapPick(c);   // praktisch am selben Ort: Auswahlliste
+  const nw = Math.max(MINW, Math.min(v.w * 0.5, dmin * MAP.W / 51));
   mapAnim({ x: c.X - nw / 2, y: c.Y - nw * MAP.H / MAP.W / 2, w: nw });
+}
+function mapPick(c) {
+  const old = MAP.el.querySelector('.mpick'); if (old) old.remove();
+  const d = document.createElement('div'); d.className = 'mpick';
+  d.innerHTML = c.m.map((q, i) => `<button data-i="${i}">${esc(q.city)}</button>`).join('') + '<button class="x" data-i="x" aria-label="Close">✕</button>';
+  d.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.i === 'x') return d.remove();
+    S.detail = c.m[+b.dataset.i].id; go('detail');
+  };
+  MAP.el.appendChild(d);
 }
 function initMap() {
   const el = $('#map'); if (!el) return;
@@ -625,7 +650,7 @@ function initMap() {
   MAP.v = S.mv = S.mv || { x: 0, y: 0, w: MW };
   mapSize(); mapCities();
   el.onpointerdown = (e) => {
-    if (e.target.closest('.mz')) return;
+    if (e.target.closest('.mz, .mpick')) return;
     cancelAnimationFrame(MAP.anim);
     MAP.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (MAP.ptrs.size === 1) { MAP.moved = false; MAP.sx = e.clientX; MAP.sy = e.clientY; } else MAP.moved = true;

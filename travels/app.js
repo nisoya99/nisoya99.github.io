@@ -105,31 +105,35 @@ async function ensureProfile() {
   }
   return null;
 }
-
 async function loadAvatar() {
   const path = S.profile && S.profile.avatar_path;
-  if (!path) { S.avatarUrl = ''; return; }
+  if (!path) {
+    S.avatarUrl = '';
+    S.avatarErr = '';
+    return;
+  }
 
   for (let i = 0; i < 2; i++) {
-    // 1) Signed URL zuerst (stabil über Re-Renders hinweg, kein blob-Revoke-Problem)
     const { data, error } = await sb.storage.from('photos').createSignedUrl(path, 21600);
     if (data && data.signedUrl) {
       S.avatarUrl = data.signedUrl;
       S.avatarErr = '';
       return;
     }
-    // 2) Fallback: Download
+
     const d = await sb.storage.from('photos').download(path);
     if (d.data) {
       S.avatarUrl = URL.createObjectURL(d.data);
       S.avatarErr = '';
       return;
     }
+
     S.avatarErr = (error && error.message) || (d.error && d.error.message) || 'unknown error';
     if (i === 0) await new Promise((r) => setTimeout(r, 700));
   }
-}
 
+  S.avatarUrl = '';
+}
 async function retryLoad() { await loadAll(); render(); }
 // Diagnose: zeigt, was fuer das Profilbild wirklich gespeichert ist
 async function diagAvatar() {

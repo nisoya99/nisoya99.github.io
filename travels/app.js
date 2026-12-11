@@ -622,15 +622,20 @@ function mapZoom(f) {
   const v = MAP.v, hh = MAP.H / MAP.W, nw = Math.min(MW, Math.max(MINW, v.w * f));
   mapAnim({ x: v.x + v.w / 2 - nw / 2, y: v.y + v.w * hh / 2 - nw * hh / 2, w: nw });
 }
-// Zoomt so weit hinein, dass sich die Staedte des Kreises trennen
+// Zoomt so, dass alle Staedte des Kreises gleichzeitig im Fenster zu sehen sind
 function mapFocus(c) {
-  const v = MAP.v;
-  let dmin = Infinity;
-  for (let a = 0; a < c.m.length; a++) for (let b = a + 1; b < c.m.length; b++)
-    dmin = Math.min(dmin, Math.hypot(c.m[a].X - c.m[b].X, c.m[a].Y - c.m[b].Y));
-  if (dmin < 0.02 || v.w <= MINW * 1.5) return mapPick(c);   // praktisch am selben Ort: Auswahlliste
-  const nw = Math.max(MINW, Math.min(v.w * 0.5, dmin * MAP.W / 51));
-  mapAnim({ x: c.X - nw / 2, y: c.Y - nw * MAP.H / MAP.W / 2, w: nw });
+  const v = MAP.v, hh = MAP.H / MAP.W, xs = c.m.map((q) => q.X), ys = c.m.map((q) => q.Y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (Math.hypot(x1 - x0, y1 - y0) < 0.02) return mapPick(c);            // alle am selben Ort: Liste
+  let nw = Math.max(1, (x1 - x0) * 1.6, (y1 - y0) * 1.6 / hh);
+  if (nw >= v.w * 0.95) {   // schon alles im Bild, aber noch zusammengefasst: tiefer zoomen oder Liste
+    let dmin = Infinity;
+    for (let a = 0; a < c.m.length; a++) for (let b = a + 1; b < c.m.length; b++)
+      dmin = Math.min(dmin, Math.hypot(c.m[a].X - c.m[b].X, c.m[a].Y - c.m[b].Y));
+    nw = Math.max(MINW, dmin * MAP.W / 30);
+    if (dmin < 0.02 || nw >= v.w * 0.7) return mapPick(c);
+  }
+  mapAnim({ x: (x0 + x1) / 2 - nw / 2, y: (y0 + y1) / 2 - nw * hh / 2, w: nw });
 }
 function mapPick(c) {
   const old = MAP.el.querySelector('.mpick'); if (old) old.remove();

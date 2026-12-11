@@ -76,9 +76,10 @@ function go(screen, tab) {
 }
 
 // ---------- Daten laden ----------
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Timed out')), ms))]);
 async function loadAll() {
-  const { data: { user } } = await sb.auth.getUser();
-  if (user) S.user = user;
+  if (!S.user) { const { data: { session } } = await sb.auth.getSession(); S.user = session && session.user; }
+  if (!S.user) return;
   const [p, v] = await Promise.all([
     sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle(),
     sb.from('visits').select('*').eq('user_id', S.user.id)
@@ -105,11 +106,15 @@ async function ensureProfile() {
   return null;
 }
 async function loadAvatar() {
-  S.avatarUrl = '';
-  if (S.profile && S.profile.avatar_path) {
-    const { data } = await sb.storage.from('photos').createSignedUrl(S.profile.avatar_path, 21600);
-    S.avatarUrl = data ? data.signedUrl : '';
+  S.avatarUrl = ''; S.avatarErr = '';
+  const path = S.profile && S.profile.avatar_path;
+  if (!path) return;
+  for (let i = 0; i < 2 && !S.avatarUrl; i++) {   // beim Start kurz erneut versuchen
+    const { data, error } = await sb.storage.from('photos').createSignedUrl(path, 21600);
+    if (data && data.signedUrl) S.avatarUrl = data.signedUrl;
+    else { S.avatarErr = (error && error.message) || 'unknown error'; if (i === 0) await new Promise((r) => setTimeout(r, 700)); }
   }
+  if (S.avatarUrl) S.avatarErr = '';
 }
 async function retryLoad() { await loadAll(); render(); }
 function resizeSquare(file, size) {
@@ -128,16 +133,21 @@ function resizeSquare(file, size) {
 }
 async function uploadAvatar(file) {
   if (!file) return;
+  if (!S.profile) return toast('Profile not loaded yet. Open Profile and tap Retry.');
+  toast('Uploading…');
   try {
     const blob = await resizeSquare(file, 256);
     const path = S.user.id + '/avatar/' + Date.now() + '.jpg';
     const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
     if (up.error) throw up.error;
-    const old = S.profile && S.profile.avatar_path;
-    const { error } = await sb.from('profiles').update({ avatar_path: path }).eq('id', S.user.id);
+    const old = S.profile.avatar_path;
+    const { data, error } = await sb.from('profiles').update({ avatar_path: path }).eq('id', S.user.id).select();
     if (error) throw error;
+    if (!data || !data.length) throw new Error('Could not save to your profile (no row updated)');
     if (old) sb.storage.from('photos').remove([old]);
-    S.profile.avatar_path = path; await loadAvatar(); render(); toast('Photo updated');
+    S.profile.avatar_path = path; await loadAvatar();
+    if (!S.avatarUrl) throw new Error('Saved, but the photo could not be displayed');
+    render(); toast('Photo updated');
   } catch (e) { toast('Error: ' + (e.message || e)); }
 }
 
@@ -219,11 +229,18 @@ const errText = (e) => {
 async function doLogin() {
   const email = $('#em').value.trim(), password = $('#pw').value;
   if (!email || !password) return setMsg('Please enter your email and password.');
-  $('#go').disabled = true;
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  $('#go').disabled = false;
-  if (error) return setMsg(errText(error));
-  S.user = data.user; await loadAll(); go('main', 'explore');
+  $('#go').disabled = true; setMsg('');
+  let signedIn = false;
+  try {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    signedIn = true; S.user = data.user;
+    await withTimeout(loadAll(), 8000);
+    go('main', 'explore');
+  } catch (e) {
+    if (signedIn) return location.reload();   // Sitzung steht: Seite sauber neu aufbauen
+    setMsg(errText(e));
+  } finally { const b = $('#go'); if (b) b.disabled = false; }
 }
 async function doRegister() {
   const username = $('#un').value.trim().toLowerCase(), name = $('#dn').value.trim();
@@ -509,13 +526,12 @@ function profile() {
   const p = S.profile || {};
   return `<main>${S.loadError ? `<div class="card"><b>Could not load your profile</b><p class="s" style="margin:6px 0">${esc(S.loadError)}</p><button class="btn g" onclick="retryLoad()">Retry</button></div>` : ''}
     <div style="display:flex;gap:14px;align-items:center;margin-bottom:16px"><label class="av big" style="cursor:pointer">${S.avatarUrl ? `<img src="${esc(S.avatarUrl)}" alt="">` : esc(initial())}<input type="file" accept="image/*" hidden onchange="uploadAvatar(this.files[0])"></label>
-    <div><h1 style="font-size:22px;margin:0">${esc(p.display_name || p.username || '')}</h1><p class="s">@${esc(p.username || '')}</p><p class="s">Tap the photo to change it</p></div></div>
+    <div><h1 style="font-size:22px;margin:0">${esc(p.display_name || p.username || '')}</h1><p class="s">@${esc(p.username || '')}</p><p class="s">Tap the photo to change it</p>${S.avatarErr ? `<p class="s" style="color:#e8a0a0">Photo could not be loaded: ${esc(S.avatarErr)} <span style="text-decoration:underline;cursor:pointer" onclick="retryLoad()">Retry</span></p>` : ''}</div></div>
     <h2 style="margin-top:6px">Summary</h2>${statsHTML()}
     <h2>Edit profile</h2><div class="card"><label>Display name</label><input id="pn" value="${esc(p.display_name || '')}">
     <label>Username</label><input id="pu" autocapitalize="none" value="${esc(p.username || '')}">
     <label>Email</label><input value="${esc(S.user ? S.user.email : '')}" disabled>
     <button class="btn" onclick="saveProfile()">Save profile</button></div>
-    <div class="card"><div class="row" style="cursor:default"><span>New entries are</span><span class="s">private by default</span></div></div>
     <button class="btn g" onclick="logout()">Log out</button>
     <button class="btn danger" onclick="deleteAccount()">Delete account</button></main>`;
 }

@@ -115,7 +115,7 @@ label.ph.add { display: grid; place-items: center; font-size: 30px; color: var(-
 
 /* Sterne: gefuellt = weiss, leer = dunkelgrau */
 .stars i, .stars-lg i { font-style: normal; color: #3a3a3a; }
-.stars i.on, .stars-lg i.on { color: #fff; text-shadow: 1px 1px 0 #b3001b;}
+.stars i.on, .stars-lg i.on { color: #fff; text-shadow: 1px 1px 0 #b3001b; }
 .stars-lg { display: flex; flex: none; font-size: 20px; letter-spacing: 1px; }
 
 /* Weltkarte */
@@ -129,3 +129,8 @@ label.ph.add { display: grid; place-items: center; font-size: 30px; color: var(-
 .mk.s span { position: absolute; left: 16px; top: -2px; font: 500 12px var(--bd); white-space: nowrap; color: var(--tx); text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 5px #000; }
 .mz { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 6px; }
 .mz button { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: rgba(0,0,0,.7); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+
+/* Auswahl, wenn Orte zu nah beieinander liegen */
+.mpick { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 85%; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; padding: 10px; background: rgba(0,0,0,.88); border: 1px solid var(--line); border-radius: var(--r); z-index: 5; cursor: default; }
+.mpick button { border: 1px solid #fff; border-radius: 20px; padding: 6px 12px; background: var(--red); color: #fff; font: 500 13px var(--bd); cursor: pointer; }
+.mpick button.x { background: none; border-color: var(--line); }

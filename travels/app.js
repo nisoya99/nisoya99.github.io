@@ -117,6 +117,22 @@ async function loadAvatar() {
   if (S.avatarUrl) S.avatarErr = '';
 }
 async function retryLoad() { await loadAll(); render(); }
+// Diagnose: zeigt, was fuer das Profilbild wirklich gespeichert ist
+async function diagAvatar() {
+  const L = [];
+  try {
+    const p = await sb.from('profiles').select('avatar_path').eq('id', S.user.id).maybeSingle();
+    L.push('1) Profile in database: ' + (p.error ? 'ERROR ' + p.error.message : !p.data ? 'NO ROW FOUND' : 'avatar_path = ' + (p.data.avatar_path || 'EMPTY')));
+    const l = await sb.storage.from('photos').list(S.user.id + '/avatar');
+    L.push('2) Files in storage: ' + (l.error ? 'ERROR ' + l.error.message : ((l.data || []).map((f) => f.name).join(', ') || 'none')));
+    if (p.data && p.data.avatar_path) {
+      const u = await sb.storage.from('photos').createSignedUrl(p.data.avatar_path, 60);
+      L.push('3) Link to photo: ' + (u.error ? 'ERROR ' + u.error.message : 'ok'));
+    } else L.push('3) Link to photo: skipped (no path saved)');
+    L.push('In app: path = ' + ((S.profile && S.profile.avatar_path) || 'EMPTY'));
+  } catch (e) { L.push('Check failed: ' + (e.message || e)); }
+  alert(L.join('\n\n'));
+}
 function resizeSquare(file, size) {
   return new Promise((resolve, reject) => {
     const img = new Image(), url = URL.createObjectURL(file);
@@ -526,7 +542,7 @@ function profile() {
   const p = S.profile || {};
   return `<main>${S.loadError ? `<div class="card"><b>Could not load your profile</b><p class="s" style="margin:6px 0">${esc(S.loadError)}</p><button class="btn g" onclick="retryLoad()">Retry</button></div>` : ''}
     <div style="display:flex;gap:14px;align-items:center;margin-bottom:16px"><label class="av big" style="cursor:pointer">${S.avatarUrl ? `<img src="${esc(S.avatarUrl)}" alt="">` : esc(initial())}<input type="file" accept="image/*" hidden onchange="uploadAvatar(this.files[0])"></label>
-    <div><h1 style="font-size:22px;margin:0">${esc(p.display_name || p.username || '')}</h1><p class="s">@${esc(p.username || '')}</p><p class="s">Tap the photo to change it</p>${S.avatarErr ? `<p class="s" style="color:#e8a0a0">Photo could not be loaded: ${esc(S.avatarErr)} <span style="text-decoration:underline;cursor:pointer" onclick="retryLoad()">Retry</span></p>` : ''}</div></div>
+    <div><h1 style="font-size:22px;margin:0">${esc(p.display_name || p.username || '')}</h1><p class="s">@${esc(p.username || '')}</p><p class="s">Tap the photo to change it</p><p class="s" style="text-decoration:underline;cursor:pointer" onclick="diagAvatar()">Check photo</p>${S.avatarErr ? `<p class="s" style="color:#e8a0a0">Photo could not be loaded: ${esc(S.avatarErr)} <span style="text-decoration:underline;cursor:pointer" onclick="retryLoad()">Retry</span></p>` : ''}</div></div>
     <h2 style="margin-top:6px">Summary</h2>${statsHTML()}
     <h2>Edit profile</h2><div class="card"><label>Display name</label><input id="pn" value="${esc(p.display_name || '')}">
     <label>Username</label><input id="pu" autocapitalize="none" value="${esc(p.username || '')}">

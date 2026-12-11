@@ -93,7 +93,7 @@ async function loadAll() {
   S.visits.forEach((x) => { x.continent = LEGACY[x.continent] || x.continent; });
   await loadAvatar();
 }
-// Fehlendes Profil
+// Falls das Profil fehlt (z. B. Trigger nicht gelaufen), legen wir es hier an.
 async function ensureProfile() {
   const m = S.user.user_metadata || {}, fallback = 'user_' + S.user.id.slice(0, 8);
   for (const username of [String(m.username || fallback).toLowerCase(), fallback]) {
@@ -179,7 +179,7 @@ async function uploadPhotos(id, files) {
     if (error) { await sb.storage.from('photos').remove([path]); throw error; }
   }
 }
-// Foto ansehen
+// Foto vergroessern (nur ansehen)
 function openPhoto(id, i) {
   const list = S.photos[id] || []; if (!list.length) return;
   let k = i;
@@ -253,7 +253,7 @@ async function setNewPw() {
   if (error) return setMsg(errText(error));
   toast('Password changed'); S.user = (await sb.auth.getUser()).data.user; await loadAll(); go('main', 'explore');
 }
-async function logout() { await sb.auth.signOut(); S.user = null; S.profile = null; S.visits = []; S.photos = {}; S.mode = 'login'; go('login'); }
+async function logout() { await sb.auth.signOut(); S.user = null; S.profile = null; S.visits = []; S.photos = {}; S.mv = null; S.mode = 'login'; go('login'); }
 async function deleteAccount() {
   if (!confirm('Permanently delete your account and all entries?')) return;
   if (!confirm('This cannot be undone. Really delete?')) return;
@@ -266,11 +266,11 @@ async function deleteAccount() {
 function authScreen() {
   const reg = S.mode === 'register';
   return `<main><div class="hero"><img src="assets/logo_font_white.png" alt="nisoya99"><h1>Travels</h1>
-    <p class="s">Wherever the soul takes you.</p></div>
+    <p class="s">by nisoya99<br>Wherever the soul takes you.</p></div>
     <div class="seg"><button class="${reg ? '' : 'on'}" onclick="S.mode='login';S.notice='';render()">Log in</button>
     <button class="${reg ? 'on' : ''}" onclick="S.mode='register';S.notice='';render()">Sign up</button></div>
-    ${reg ? `<label>Username</label><input id="un" autocapitalize="none" autocomplete="username" placeholder="e.g. your_username">
-    <label>Display name</label><input id="dn" autocomplete="name" placeholder="e.g. Your Name">` : ''}
+    ${reg ? `<label>Username</label><input id="un" autocapitalize="none" autocomplete="username" placeholder="e.g. ayse_soy">
+    <label>Display name</label><input id="dn" autocomplete="name" placeholder="e.g. Ayse Soy">` : ''}
     <label>Email</label><input id="em" type="email" autocomplete="email" placeholder="you@example.com">
     <label>Password</label><input id="pw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="at least 8 characters">
     <p class="msg" id="msg">${esc(S.notice)}</p>
@@ -293,7 +293,7 @@ const avatarHTML = () => `<div class="av" onclick="go('main','profile')">${S.ava
 const head = () => `<header><div class="logo">Travels<small>by nisoya99</small></div>${avatarHTML()}</header>`;
 const navbar = () => {
   const t = (id, ic, l) => `<button class="${S.tab === id && S.screen === 'main' ? 'on' : ''}" onclick="go('main','${id}')"><i>${ic}</i>${l}</button>`;
-  return `<nav>${t('explore', '◎', 'Explore')}${t('places', '▤', 'Places')}<button class="add" onclick="go('add')"><i>+</i>Add</button>${t('profile', '☻', 'Profile')}</nav>`;
+  return `<nav>${t('explore', '◎', 'Explore')}${t('places', '▤', 'Places')}<button class="add" onclick="go('add')"><i>+</i>Add</button>${t('profile', '☺', 'Profile')}</nav>`;
 };
 const statsHTML = () => `<div class="stats">
   <div class="stat" onclick="openStat('countries')"><b>${countries().length}</b><span>Countries</span></div>
@@ -305,8 +305,11 @@ const emptyHTML = '<div class="empty">No visits yet.<br>Tap + below and add your
 
 function explore() {
   return `<main><h1>Explore</h1><p class="s" style="margin-bottom:14px">Your travel summary.</p>${statsHTML()}
-    <h2>Recent visits</h2>${S.visits.length ? S.visits.slice(0, 5).map((v) => visitRow(v)).join('') : emptyHTML}
-    <div class="card"><b>Map</b><p class="s" style="margin-top:6px">The world map with zoom comes in the next step.</p></div></main>`;
+    <h2>Map</h2>
+    <div id="map"><canvas></canvas><div id="mk"></div>
+      <div class="mz"><button aria-label="Zoom in" onclick="mapZoom(0.5)">+</button><button aria-label="Zoom out" onclick="mapZoom(2)">−</button></div></div>
+    <div class="row" style="cursor:default;margin:22px 0 10px"><h2 style="margin:0">Recent visits</h2>${S.visits.length > 3 ? `<span class="s" style="cursor:pointer" onclick="go('main','places')">See all ›</span>` : ''}</div>
+    ${S.visits.length ? S.visits.slice(0, 3).map((v) => visitRow(v)).join('') : emptyHTML}</main>`;
 }
 function places() {
   const by = {}; S.visits.forEach((v) => (by[v.country_code] ??= []).push(v));
@@ -406,7 +409,7 @@ function pickCity(i) {
   S.draft.place = { name: x.name, country: x.country || x.country_code, country_code: x.country_code, lat: x.latitude, lon: x.longitude, label: x.name + ', ' + (x.country || '') };
   $('#cq').value = S.draft.place.label; $('#sg').innerHTML = '';
 }
-const whoHTML = () => ['Solo', 'Partner', 'Friends', 'Family', 'Busines'].map((w) => `<button class="tag ${S.draft.who === w ? 'on' : ''}" onclick="S.draft.who='${w}';$('#who').innerHTML=whoHTML()">${w}</button>`).join('');
+const whoHTML = () => ['Solo', 'Partner', 'Friends', 'Family'].map((w) => `<button class="tag ${S.draft.who === w ? 'on' : ''}" onclick="S.draft.who='${w}';$('#who').innerHTML=whoHTML()">${w}</button>`).join('');
 const starsIn = () => [1, 2, 3, 4, 5].map((i) => `<span onclick="S.draft.stars=${i};$('#stars').innerHTML=starsIn()">${i <= S.draft.stars ? '★' : '☆'}</span>`).join('');
 const visHTML = () => Object.entries(VIS).map(([k, l]) => `<button class="tag ${S.draft.vis === k ? 'on' : ''}" onclick="S.draft.vis='${k}';$('#vis').innerHTML=visHTML()">${l}</button>`).join('');
 const tagsHTML = () => S.draft.tags.map((t, i) => `<button class="tag on" onclick="rmTag(${i})">${esc(t)} ✕</button>`).join('');
@@ -444,7 +447,7 @@ function addScreen() {
     <label style="margin-top:10px">How was it?</label><div class="stars-in" id="stars">${starsIn()}</div>
     <label>Highlights (up to 5)</label><div id="hp" style="margin-top:6px">${tagsHTML()}</div>
     <input maxlength="26" placeholder="Type your own highlight, then Enter" onkeydown="if(event.key==='Enter'){event.preventDefault();addTag(this.value);this.value=''}" oninput="if(this.value.endsWith(',')){addTag(this.value);this.value=''}">
-    <div style="margin:-6px 0 12px">${['Food', 'Nature', 'Architecture', 'Nightlife', 'History'].map((t) => `<button class="tag" onclick="addTag('${t}')">+ ${t}</button>`).join('')}</div>
+    <div style="margin:-6px 0 12px">${['Food', 'Nature', 'Architecture', 'Nightlife', 'Affordable'].map((t) => `<button class="tag" onclick="addTag('${t}')">+ ${t}</button>`).join('')}</div>
     <label>Reflection (private)</label><textarea rows="4" placeholder="What will you remember?" oninput="S.draft.note=this.value">${esc(d.note)}</textarea>
     <label>Photos</label>
     <div class="gallery" id="pp" style="margin:6px 0 14px">${pendingHTML()}</div>
@@ -517,6 +520,144 @@ function profile() {
     <button class="btn danger" onclick="deleteAccount()">Delete account</button></main>`;
 }
 
+// ---------- Weltkarte (Punkte, Zahlen, Zoom) ----------
+const MW = 360, MH = 144;          // Welt in Grad: x = Laenge + 180, y = 84 - Breite
+const MAP = { el: null, cv: null, ctx: null, mkEl: null, W: 1, H: 1, dpr: 1, v: null, grid: null, cities: [], cl: [], cw: 0, raf: 0, anim: 0, ptrs: new Map(), moved: false, sx: 0, sy: 0 };
+function landGrid() {
+  if (MAP.grid) return MAP.grid;
+  const g = new Uint8Array(LAND.w * LAND.h); let i = 0, on = 0;
+  for (const n of LAND.rle.split(',')) { const k = parseInt(n, 36); if (on) g.fill(1, i, i + k); i += k; on ^= 1; }
+  return (MAP.grid = g);
+}
+function mapSize() {
+  const el = MAP.el;
+  MAP.W = el.clientWidth || 1; MAP.H = el.clientHeight || 1; MAP.dpr = window.devicePixelRatio || 1;
+  MAP.cv.width = Math.round(MAP.W * MAP.dpr); MAP.cv.height = Math.round(MAP.H * MAP.dpr);
+}
+function clampView(v) {
+  v.w = Math.min(MW, Math.max(5, v.w));
+  const h = v.w * MAP.H / MAP.W;
+  v.x = Math.max(0, Math.min(MW - v.w, v.x)); v.y = Math.max(0, Math.min(MH - h, v.y));
+}
+function mapCities() {
+  const m = new Map();
+  S.visits.forEach((v) => {
+    if (v.lat == null || v.lon == null) return;
+    const k = v.city + '|' + v.country_code;
+    if (!m.has(k)) m.set(k, { id: v.id, city: v.city, X: v.lon + 180, Y: Math.min(MH - 1, 84 - v.lat) });
+  });
+  MAP.cities = [...m.values()];
+}
+// Nahe Staedte werden zu einer Zahl zusammengefasst (Anzahl verschiedener Staedte)
+function mapCluster() {
+  const v = MAP.v, k = MAP.W / v.w, thr = 34, cs = [];
+  MAP.cities.forEach((c) => {
+    const x = c.X * k, y = c.Y * k;
+    let t = cs.find((q) => Math.hypot(q.x / q.m.length - x, q.y / q.m.length - y) < thr);
+    if (!t) { t = { x: 0, y: 0, m: [] }; cs.push(t); }
+    t.x += x; t.y += y; t.m.push(c);
+  });
+  MAP.cl = cs.map((q) => ({ X: q.x / q.m.length / k, Y: q.y / q.m.length / k, m: q.m }));
+  MAP.cw = v.w;
+  MAP.mkEl.innerHTML = MAP.cl.map((c, i) => c.m.length > 1
+    ? `<button class="mk c" data-i="${i}" aria-label="${c.m.length} cities">${c.m.length}</button>`
+    : `<button class="mk s" data-i="${i}"><i></i><span>${esc(c.m[0].city)}</span></button>`).join('');
+}
+function mapPlace() {
+  const v = MAP.v, k = MAP.W / v.w;
+  MAP.mkEl.childNodes.forEach((b) => {
+    const c = MAP.cl[+b.dataset.i]; if (!c) return;
+    b.style.transform = `translate(${((c.X - v.x) * k).toFixed(1)}px,${((c.Y - v.y) * k).toFixed(1)}px)`;
+  });
+}
+function mapDots() {
+  const { ctx, W, H, dpr, v } = MAP, g = landGrid(), k = W / v.w;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  let st = 1; while (st * 0.5 * k < 4.6 && st < 16) st *= 2;      // Zellen pro Punkt
+  const sp = st * 0.5 * k, r = Math.max(1, Math.min(2.6, sp * 0.3));
+  const c0 = Math.max(0, Math.floor(v.x * 2 / st)), c1 = Math.min(Math.ceil(LAND.w / st) - 1, Math.floor((v.x + v.w) * 2 / st));
+  const r0 = Math.max(0, Math.floor(v.y * 2 / st)), r1 = Math.min(Math.ceil(LAND.h / st) - 1, Math.floor((v.y + H / k) * 2 / st));
+  ctx.fillStyle = '#4a4a4a'; ctx.beginPath();
+  for (let br = r0; br <= r1; br++) for (let bc = c0; bc <= c1; bc++) {
+    let n = 0, t = 0;
+    for (let y = br * st; y < Math.min(LAND.h, br * st + st); y++) for (let x = bc * st; x < Math.min(LAND.w, bc * st + st); x++) { t++; n += g[y * LAND.w + x]; }
+    if (!t || n / t < 0.3) continue;
+    const px = ((bc * st + st / 2) * 0.5 - v.x) * k, py = ((br * st + st / 2) * 0.5 - v.y) * k;
+    ctx.moveTo(px + r, py); ctx.arc(px, py, r, 0, 6.2832);
+  }
+  ctx.fill();
+}
+function mapDraw(force) {
+  if (!MAP.el || !document.body.contains(MAP.el)) return;
+  clampView(MAP.v);
+  if (force || Math.abs(MAP.v.w - MAP.cw) > MAP.cw * 0.002) mapCluster();
+  mapDots(); mapPlace();
+}
+const mapQueue = () => { if (!MAP.raf) MAP.raf = requestAnimationFrame(() => { MAP.raf = 0; mapDraw(); }); };
+function mapZoomAt(f, px, py) {
+  const v = MAP.v, k = MAP.W / v.w, ux = v.x + px / k, uy = v.y + py / k;
+  const nw = Math.min(MW, Math.max(5, v.w * f)), nk = MAP.W / nw;
+  v.w = nw; v.x = ux - px / nk; v.y = uy - py / nk;
+}
+function mapAnim(to) {
+  cancelAnimationFrame(MAP.anim);
+  const v = MAP.v, a = { x: v.x, y: v.y, w: v.w }, t0 = performance.now();
+  (function f(t) {
+    const k = Math.min(1, (t - t0) / 350), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    v.x = a.x + (to.x - a.x) * e; v.y = a.y + (to.y - a.y) * e; v.w = a.w + (to.w - a.w) * e;
+    mapDraw(); if (k < 1) MAP.anim = requestAnimationFrame(f);
+  })(t0);
+}
+function mapZoom(f) {
+  const v = MAP.v, hh = MAP.H / MAP.W, nw = Math.min(MW, Math.max(5, v.w * f));
+  mapAnim({ x: v.x + v.w / 2 - nw / 2, y: v.y + v.w * hh / 2 - nw * hh / 2, w: nw });
+}
+function mapFocus(c) {
+  const xs = c.m.map((q) => q.X), ys = c.m.map((q) => q.Y);
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), (Math.max(...ys) - Math.min(...ys)) * 2.5);
+  const nw = Math.max(5, Math.min(MAP.v.w * 0.5, Math.max(span * 2.2, MAP.v.w / 5)));
+  mapAnim({ x: c.X - nw / 2, y: c.Y - nw * MAP.H / MAP.W / 2, w: nw });
+}
+function initMap() {
+  const el = $('#map'); if (!el) return;
+  Object.assign(MAP, { el, cv: el.querySelector('canvas'), mkEl: $('#mk'), cw: 0 });
+  MAP.ctx = MAP.cv.getContext('2d'); MAP.ptrs.clear(); cancelAnimationFrame(MAP.anim);
+  MAP.v = S.mv = S.mv || { x: 0, y: 0, w: MW };
+  mapSize(); mapCities();
+  el.onpointerdown = (e) => {
+    if (e.target.closest('.mz')) return;
+    cancelAnimationFrame(MAP.anim);
+    MAP.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (MAP.ptrs.size === 1) { MAP.moved = false; MAP.sx = e.clientX; MAP.sy = e.clientY; } else MAP.moved = true;
+  };
+  el.onpointermove = (e) => {
+    const p = MAP.ptrs.get(e.pointerId); if (!p) return;
+    const v = MAP.v, k = MAP.W / v.w, r = el.getBoundingClientRect();
+    if (MAP.ptrs.size === 1) {
+      if (!MAP.moved && Math.hypot(e.clientX - MAP.sx, e.clientY - MAP.sy) > 6) { MAP.moved = true; try { el.setPointerCapture(e.pointerId); } catch (_) {} }
+      if (MAP.moved) { v.x -= (e.clientX - p.x) / k; v.y -= (e.clientY - p.y) / k; }
+    } else if (MAP.ptrs.size === 2) {
+      const o = [...MAP.ptrs.entries()].find(([id]) => id !== e.pointerId)[1];
+      const d0 = Math.hypot(p.x - o.x, p.y - o.y), d1 = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+      v.x -= ((e.clientX + o.x) / 2 - (p.x + o.x) / 2) / k; v.y -= ((e.clientY + o.y) / 2 - (p.y + o.y) / 2) / k;
+      if (d0 > 0 && d1 > 0) mapZoomAt(d0 / d1, (e.clientX + o.x) / 2 - r.left, (e.clientY + o.y) / 2 - r.top);
+    }
+    p.x = e.clientX; p.y = e.clientY; mapQueue();
+  };
+  el.onpointerup = el.onpointercancel = (e) => { MAP.ptrs.delete(e.pointerId); };
+  el.addEventListener('wheel', (e) => {
+    e.preventDefault(); const r = el.getBoundingClientRect();
+    mapZoomAt(e.deltaY > 0 ? 1.18 : 1 / 1.18, e.clientX - r.left, e.clientY - r.top); mapQueue();
+  }, { passive: false });
+  MAP.mkEl.onclick = (e) => {
+    const b = e.target.closest('.mk'); if (!b || MAP.moved) return;
+    const c = MAP.cl[+b.dataset.i]; if (!c) return;
+    if (c.m.length === 1) { S.detail = c.m[0].id; go('detail'); } else mapFocus(c);
+  };
+  mapDraw(true);
+}
+window.addEventListener('resize', () => { if (MAP.el && document.body.contains(MAP.el)) { mapSize(); mapDraw(true); } });
+
 // ---------- Anzeige ----------
 function render() {
   const s = S.screen; let h = '';
@@ -530,6 +671,7 @@ function render() {
     h = head() + body + navbar();
   }
   $('#app').innerHTML = h;
+  if ($('#map')) initMap();
 }
 function hideSplash() {
   const sp = $('#splash'); if (!sp) return;

@@ -106,13 +106,18 @@ async function ensureProfile() {
   return null;
 }
 async function loadAvatar() {
+  if (S.avatarUrl && S.avatarUrl.startsWith('blob:')) URL.revokeObjectURL(S.avatarUrl);
   S.avatarUrl = ''; S.avatarErr = '';
   const path = S.profile && S.profile.avatar_path;
   if (!path) return;
   for (let i = 0; i < 2 && !S.avatarUrl; i++) {   // beim Start kurz erneut versuchen
+    // 1) Bild direkt mit der Anmeldung herunterladen (kein externer Bildlink noetig)
+    const d = await sb.storage.from('photos').download(path);
+    if (d.data) { S.avatarUrl = URL.createObjectURL(d.data); break; }
+    // 2) Ersatz: zeitlich begrenzter Link
     const { data, error } = await sb.storage.from('photos').createSignedUrl(path, 21600);
     if (data && data.signedUrl) S.avatarUrl = data.signedUrl;
-    else { S.avatarErr = (error && error.message) || 'unknown error'; if (i === 0) await new Promise((r) => setTimeout(r, 700)); }
+    else { S.avatarErr = (d.error && d.error.message) || (error && error.message) || 'unknown error'; if (i === 0) await new Promise((r) => setTimeout(r, 700)); }
   }
   if (S.avatarUrl) S.avatarErr = '';
 }

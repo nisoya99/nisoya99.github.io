@@ -321,8 +321,8 @@ function authScreen() {
     <p class="s">by nisoya99<br>Wherever the soul takes you.</p></div>
     <div class="seg"><button class="${reg ? '' : 'on'}" onclick="S.mode='login';S.notice='';render()">Log in</button>
     <button class="${reg ? 'on' : ''}" onclick="S.mode='register';S.notice='';render()">Sign up</button></div>
-    ${reg ? `<label>Username</label><input id="un" autocapitalize="none" autocomplete="username" placeholder="e.g. ayse_soy">
-    <label>Display name</label><input id="dn" autocomplete="name" placeholder="e.g. Ayse Soy">` : ''}
+    ${reg ? `<label>Username</label><input id="un" autocapitalize="none" autocomplete="username" placeholder="e.g. your_username">
+    <label>Display name</label><input id="dn" autocomplete="name" placeholder="e.g. Your Name">` : ''}
     <label>Email</label><input id="em" type="email" autocomplete="email" placeholder="you@example.com">
     <label>Password</label><input id="pw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="at least 8 characters">
     <p class="msg" id="msg">${esc(S.notice)}</p>
@@ -353,10 +353,10 @@ const statsHTML = () => `<div class="stats">
   <div class="stat" onclick="openStat('conts')"><b>${conts().length}/7</b><span>Continents</span></div></div>`;
 const visitRow = (v, withNote) => `<div class="card" onclick="S.detail='${v.id}';go('detail')"><div class="row"><b>${esc(v.city)}</b><span class="stars">${starsTxt(v.rating)}</span></div>
   <p class="s">${esc(v.country)} · ${esc(range(v))}${v.companions ? ' · ' + esc(v.companions) : ''}</p>${withNote && v.note ? `<p class="s" style="font-style:italic;margin-top:8px">«${esc(v.note)}»</p>` : ''}</div>`;
-const emptyHTML = '<div class="empty">No visits yet.<br>Tap + below and add your first city.</div>';
+const emptyHTML = '<div class="empty">No travels yet.<br>Tap + below and add your first city.</div>';
 
 function explore() {
-  return `<main><h1>Explore</h1><p class="s" style="margin-bottom:14px">Your travel summary.</p>${statsHTML()}
+  return `<main><h1>Explore</h1><p class="s" style="margin-bottom:14px">Your travel summary</p>${statsHTML()}
     <h2>Map</h2>
     <div id="map"><canvas></canvas><div id="mk"></div>
       <div class="mz"><button aria-label="Zoom in" onclick="mapZoom(0.5)">+</button><button aria-label="Zoom out" onclick="mapZoom(2)">−</button></div></div>
@@ -365,7 +365,7 @@ function explore() {
 }
 function places() {
   const by = {}; S.visits.forEach((v) => (by[v.country_code] ??= []).push(v));
-  return `<main><h1>Places</h1><p class="s" style="margin-bottom:14px">All the countries and cities you have been to.</p>
+  return `<main><h1>Places</h1><p class="s" style="margin-bottom:14px">All the countries and cities your soul has taken you</p>
     ${Object.keys(by).length ? Object.entries(by).map(([code, vs]) => `<div class="card">
       <div class="row" style="margin-bottom:8px;font-family:var(--hd);font-stretch:125%;font-size:17px" onclick="S.country='${code}';S.cfrom='places';go('country')">
         <span>${esc(vs[0].country)} <span class="s">· ${vs.length} ${vs.length > 1 ? 'visits' : 'visit'}</span></span><span>›</span></div>
@@ -377,7 +377,7 @@ function backFromCountry() {
 }
 function countryScreen() {
   const vs = S.visits.filter((v) => v.country_code === S.country);
-  if (!vs.length) return `<main><button class="tag" onclick="backFromCountry()">← Back</button><p class="s">No visits.</p></main>`;
+  if (!vs.length) return `<main><button class="tag" onclick="backFromCountry()">← Back</button><p class="s">No travels.</p></main>`;
   return `<main><button class="tag" onclick="backFromCountry()">← Back</button><h1>${esc(vs[0].country)}</h1>
     <p class="s" style="margin-bottom:14px">${esc(vs[0].continent)} · ${vs.length} ${vs.length > 1 ? 'visits' : 'visit'}</p>
     ${vs.map((v) => visitRow(v, true)).join('')}</main>`;
@@ -561,7 +561,7 @@ function profile() {
   const p = S.profile || {};
   return `<main>${S.loadError ? `<div class="card"><b>Could not load your profile</b><p class="s" style="margin:6px 0">${esc(S.loadError)}</p><button class="btn g" onclick="retryLoad()">Retry</button></div>` : ''}
     <div style="display:flex;gap:14px;align-items:center;margin-bottom:16px"><label class="av big" style="cursor:pointer">${S.avatarUrl ? `<img src="${esc(S.avatarUrl)}" alt="">` : esc(initial())}<input type="file" accept="image/*" hidden onchange="uploadAvatar(this.files[0])"></label>
-    <div><h1 style="font-size:22px;margin:0">${esc(p.display_name || p.username || '')}</h1><p class="s">@${esc(p.username || '')}</p><p class="s">Tap the photo to change it</p><p class="s" style="text-decoration:underline;cursor:pointer" onclick="diagAvatar()">Check photo</p>${S.avatarErr ? `<p class="s" style="color:#e8a0a0">Photo could not be loaded: ${esc(S.avatarErr)} <span style="text-decoration:underline;cursor:pointer" onclick="retryLoad()">Retry</span></p>` : ''}</div></div>
+    <div><h1 style="font-size:22px;margin:0">${esc(p.display_name || p.username || '')}</h1><p class="s">@${esc(p.username || '')}</p><p class="s">tap to change photo</p>${S.avatarErr ? `<p class="s" style="color:#e8a0a0">Photo could not be loaded: ${esc(S.avatarErr)} <span style="text-decoration:underline;cursor:pointer" onclick="retryLoad()">Retry</span></p>` : ''}</div></div>
     <h2 style="margin-top:6px">Summary</h2>${statsHTML()}
     <h2>Edit profile</h2><div class="card"><label>Display name</label><input id="pn" value="${esc(p.display_name || '')}">
     <label>Username</label><input id="pu" autocapitalize="none" value="${esc(p.username || '')}">

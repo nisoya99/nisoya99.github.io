@@ -91,7 +91,8 @@ async function loadAll() {
   if (!S.profile && !p.error) S.profile = await ensureProfile();
   if (!S.profile && !S.loadError) S.loadError = 'Profile not found.';
   S.visits = v.data || [];
-  S.visits.forEach((x) => { x.continent = LEGACY[x.continent] || x.continent; });
+  S.visits.forEach((x) => {x.continent = (typeof LEGACY !== 'undefined' && LEGACY[x.continent]) || x.continent;
+  });
   await loadAvatar();
 }
 // Falls das Profil fehlt (z. B. Trigger nicht gelaufen), legen wir es hier an.

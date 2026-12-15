@@ -762,7 +762,15 @@ sb.auth.onAuthStateChange((event) => {
   if (event === 'PASSWORD_RECOVERY') { S.screen = 'recover'; render(); hideSplash(); }
   if (event === 'SIGNED_OUT' && S.screen !== 'login') { S.user = null; S.screen = 'login'; render(); }
 });
+
+document.addEventListener('visibilitychange', () => {
+  if (!S.user) return;
+  if (document.visibilityState === 'visible') sb.auth.startAutoRefresh();
+  else sb.auth.stopAutoRefresh();
+});
+
 async function boot() {
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   const t0 = Date.now();
   try {
     const { data: { session } } = await sb.auth.getSession();

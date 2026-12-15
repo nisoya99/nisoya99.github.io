@@ -10,7 +10,7 @@
   --bd: 'Hanken Grotesk', system-ui, sans-serif;
   box-sizing: border-box;
 }
-* { box-sizing: inherit; margin: 0; }
+*, *::before, *::after { box-sizing: inherit; margin: 0; }
 html, body { height: 100%; background: #000; }
 body { font-family: var(--bd); color: var(--tx); display: flex; justify-content: center; }
 
@@ -29,9 +29,17 @@ header { display: flex; align-items: center; justify-content: space-between; pad
 .av.big { width: 64px; height: 64px; font-size: 22px; }
 nav { display: flex; border-top: 1px solid var(--line); padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)); background: #000; }
 nav button { flex: 1; background: none; border: 0; color: var(--mut); font: 500 12px var(--bd); padding: 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
+nav button.add i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  line-height: 1;
+  transform: translateY(-1px);
+}
 nav button.on { color: var(--tx); }
 nav i { font-style: normal; font-size: 20px; }
-nav .add i { background: var(--red); color: #fff; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; margin-top: -6px; font-size: 22px; border: 1px solid #fff; }
+nav .add i { background: var(--red); color: #fff; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; margin-top: -6px; font-size: 22px; line-height: 1; padding-bottom: 2px; border: 1px solid #fff; }
 nav .ic { display: grid; place-items: center; width: 28px; height: 28px; }
 .nav-ic { width: 28px; height: 28px; display: block; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .nav-ic .d { fill: currentColor; stroke: none; }

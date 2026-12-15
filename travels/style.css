@@ -32,6 +32,12 @@ nav button { flex: 1; background: none; border: 0; color: var(--mut); font: 500 
 nav button.on { color: var(--tx); }
 nav i { font-style: normal; font-size: 20px; }
 nav .add i { background: var(--red); color: #fff; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; margin-top: -6px; font-size: 22px; border: 1px solid #fff; }
+nav .ic { display: grid; place-items: center; width: 28px; height: 28px; }
+.nav-ic { width: 28px; height: 28px; display: block; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nav-ic .d { fill: currentColor; stroke: none; }
+.nav-ic .sh { display: none; stroke: var(--red); }
+.nav-ic .sh .d { fill: var(--red); stroke: none; }
+nav button.on .sh { display: block; }
 .bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .bar b { font-family: var(--hd); font-stretch: 125%; }
 .bar button { background: none; border: 0; color: var(--tx); font-size: 22px; width: 40px; height: 40px; }

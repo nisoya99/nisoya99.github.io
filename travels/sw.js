@@ -1,4 +1,4 @@
-const CACHE = 'travels-v12';
+const CACHE = 'travels-v13';
 const SHELL = ['./', './index.html', './style.css', './app.js', './land.js', './config.js', './manifest.json',
   './assets/logo_font_white.png', './assets/profilepic.png', './assets/icon-192.png', './assets/icon-512.png', './assets/icon-maskable-512.png'];
 

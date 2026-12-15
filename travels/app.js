@@ -353,7 +353,7 @@ function recoverScreen() {
     <button class="btn" onclick="setNewPw()">Save</button></main>`;
 }
 const avatarHTML = () => `<div class="av" onclick="go('main','profile')">${S.avatarUrl ? `<img src="${esc(S.avatarUrl)}" alt="">` : esc(initial())}</div>`;
-const head = () => `<header><div class="logo">Travels<small>by <a class="ghost" href="https://nisoya99.com/travels/" target="_blank" rel="noopener">nisoya99</a></small></div>${avatarHTML()}</header>`;
+const head = () => `<header><div class="logo">Travels<small>by <a class="ghost" href="https://nisoya99.com/" target="_blank" rel="noopener">nisoya99</a></small></div>${avatarHTML()}</header>`;
 const navbar = () => {
   const t = (id, l) => `<button class="${S.tab === id && S.screen === 'main' ? 'on' : ''}" onclick="go('main','${id}')"><span class="ic">${navIcon(id)}</span>${l}</button>`;
   return `<nav>${t('explore', 'Explore')}${t('places', 'Places')}<button class="add" onclick="go('add')"><i>+</i>Add</button>${t('profile', 'Profile')}</nav>`;

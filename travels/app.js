@@ -314,6 +314,17 @@ async function deleteAccount() {
   await sb.auth.signOut(); S.user = null; S.visits = []; S.photos = {}; go('login'); toast('Account deleted');
 }
 
+// ---------- Navigations-Icons ----------
+const NAV_MAP = ['.XXX..X.XXX.', '.XXXX.XXXXXX', '..XXX.XXXXX.', '...X..XXX.X.', '...XX.XX..XX', '....X.....X.'];
+const NAV_DOTS = NAV_MAP.map((r, y) => [...r].map((c, x) =>
+  c === 'X' ? `<circle class="d" cx="${1 + 2 * x}" cy="${7 + 2 * y}" r=".85"/>` : '').join('')).join('');
+const NAV_G = {
+  explore: NAV_DOTS,
+  places: '<path d="M12 21.5s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10.5" r="2.5"/>',
+  profile: '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
+};
+const navIcon = (id) => `<svg class="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><g class="sh" transform="translate(1.6 1.6)">${NAV_G[id]}</g>${NAV_G[id]}</svg>`;
+
 // ---------- Bildschirme ----------
 function authScreen() {
   const reg = S.mode === 'register';
@@ -342,10 +353,10 @@ function recoverScreen() {
     <button class="btn" onclick="setNewPw()">Save</button></main>`;
 }
 const avatarHTML = () => `<div class="av" onclick="go('main','profile')">${S.avatarUrl ? `<img src="${esc(S.avatarUrl)}" alt="">` : esc(initial())}</div>`;
-const head = () => `<header><div class="logo">Travels<small>by nisoya99</small></div>${avatarHTML()}</header>`;
+const head = () => `<header><div class="logo">Travels<small>by <a class="ghost" href="https://nisoya99.com/travels/" target="_blank" rel="noopener">nisoya99</a></small></div>${avatarHTML()}</header>`;
 const navbar = () => {
-  const t = (id, ic, l) => `<button class="${S.tab === id && S.screen === 'main' ? 'on' : ''}" onclick="go('main','${id}')"><i>${ic}</i>${l}</button>`;
-  return `<nav>${t('explore', '◎', 'Explore')}${t('places', '▤', 'Places')}<button class="add" onclick="go('add')"><i>+</i>Add</button>${t('profile', '☺', 'Profile')}</nav>`;
+  const t = (id, l) => `<button class="${S.tab === id && S.screen === 'main' ? 'on' : ''}" onclick="go('main','${id}')"><span class="ic">${navIcon(id)}</span>${l}</button>`;
+  return `<nav>${t('explore', 'Explore')}${t('places', 'Places')}<button class="add" onclick="go('add')"><i>+</i>Add</button>${t('profile', 'Profile')}</nav>`;
 };
 const statsHTML = () => `<div class="stats">
   <div class="stat" onclick="openStat('countries')"><b>${countries().length}</b><span>Countries</span></div>
